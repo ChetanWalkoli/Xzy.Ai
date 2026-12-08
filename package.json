@@ -1,0 +1,26 @@
+{
+  "name": "xzy-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "xzy.ai AI Humanizer SaaS platform monorepo",
+  "packageManager": "pnpm@12.5.1",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @xzy/api dev",
+    "dev:worker": "pnpm --filter @xzy/worker dev",
+    "dev:web": "pnpm --filter @xzy/web dev",
+    "build": "pnpm -r --workspace-concurrency=4 build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

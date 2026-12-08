@@ -1,0 +1,21 @@
+:root {
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --text-primary: #17191d;
+  --text-secondary: #717784;
+  --accent-primary: #3478f6;
+  --border-default: #e6e9ef;
+  --status-success: #16865b;
+  --status-error: #d94b4b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}

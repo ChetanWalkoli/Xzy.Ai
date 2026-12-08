@@ -1,0 +1,49 @@
+services:
+  mongo:
+    image: mongo:8.0
+    container_name: xzy-mongo
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--port", "27018"]
+    ports:
+      - "27018:27018"
+    volumes:
+      - xzy_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo-init:
+    image: mongo:8.0
+    container_name: xzy-mongo-init
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./infrastructure/docker/mongo-init.js:/scripts/mongo-init.js:ro
+    command: ["mongosh", "--host", "mongo:27018", "/scripts/mongo-init.js"]
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    container_name: xzy-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - xzy_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: xzy-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  xzy_mongo_data:
+  xzy_redis_data:

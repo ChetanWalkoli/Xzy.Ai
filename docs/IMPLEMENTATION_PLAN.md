@@ -1,0 +1,144 @@
+# xzy.ai — Dependency-Aware Implementation Plan
+
+**Document Version:** 1.0  
+**Status:** Phase 0 Baseline  
+**Execution Rule:** Complete, test, and verify each phase sequentially before starting the next.
+
+---
+
+## Phase Overview
+
+```text
+Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> Phase 3 (Plans & Credits)
+  -> Phase 4 (AI Humanizer) -> Phase 5 (Razorpay Payments) -> Phase 6 (User Dashboard)
+  -> Phase 7 (Admin Dashboard) -> Phase 8 (Notifications & Support) -> Phase 9 (Privacy & Prod Readiness)
+```
+
+---
+
+## Phase 0 — Architecture and Documentation
+- **Objective:** Establish complete, consistent technical & product specifications.
+- **Dependencies:** None.
+- **Tasks:** Author all 10 documents in `docs/`; audit cross-document consistency and unresolved decisions.
+- **Deliverables:** `docs/PRD.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `SECURITY.md`, `BILLING.md`, `AI_PIPELINE.md`, `DESIGN_SYSTEM.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`.
+- **Tests:** Manual consistency audit, Mermaid syntax check, endpoint/collection cross-check.
+- **Acceptance Criteria / DoD:** All 10 documents exist, contain no contradictions, and user approves Phase 0 before Phase 1 begins.
+
+---
+
+## Phase 1 — Monorepo and Infrastructure
+- **Objective:** Set up the `pnpm` workspace, base apps, shared packages, and local Docker infrastructure.
+- **Dependencies:** Phase 0 approved.
+- **Tasks:**
+  - Initialize `pnpm-workspace.yaml`, `tsconfig.base.json`, `packages/eslint-config`, `packages/tsconfig`.
+  - Scaffold `apps/web` (React + Vite + TS), `apps/api` (Express + TS + `/api/v1/health`), `apps/worker` (BullMQ entrypoint).
+  - Scaffold empty-boundary shared packages (`shared-types`, `validation`, `api-contracts`, `database`, `ai`, `queues`, `integrations`).
+  - Create `docker-compose.yml` with **MongoDB Replica Set `rs0`** (plus init script), **Redis**, and **Mailpit** (local SMTP trap).
+  - Configure `.env.example`, `.gitignore`, GitHub Actions CI (`lint`, `typecheck`, `test`).
+- **Tests:** CI runs `pnpm typecheck`, `pnpm lint`, and `GET /api/v1/health` returns `{ db: "up", redis: "up" }`.
+- **Risks:** MongoDB `rs0` failing to initialize on first boot -> mitigate with deterministic healthcheck + init container.
+- **DoD:** All 3 apps boot cleanly, `rs0` supports transactions, and CI passes.
+
+---
+
+## Phase 2 — Authentication, Sessions, and Email Infrastructure
+- **Objective:** Secure user registration, login, verification, password recovery, session management, and RBAC.
+- **Dependencies:** Phase 1.
+- **Tasks:**
+  - Implement `Users` and `Sessions` models in `packages/database`.
+  - Implement `EmailService` abstraction in `packages/integrations` + `email-jobs` BullMQ queue in `apps/worker` (verified against Mailpit locally).
+  - Implement Argon2id hashing, opaque SHA-256 session tokens, HTTP-only cookies, CSRF/origin middleware, and Redis rate limiters.
+  - Build `/api/v1/auth/*` and `/api/v1/users/me*` endpoints + auth pages in `apps/web`.
+- **Tests:** Vitest unit tests (hashing, token generation) + integration tests (register, verify email, login, session list/revoke, logout-all, role guard `403`, rate limit `429`).
+- **Risks:** Cross-origin cookie issues -> test cookie flags & CSRF headers explicitly.
+- **DoD:** End-to-end auth flows pass with Mailpit email verification and session revocation verified.
+
+---
+
+## Phase 3 — Plans and Credit Engine
+- **Objective:** Build the authoritative plan catalog, credit wallet, append-only ledger, and atomic reservation/refund primitives **before** the Humanizer.
+- **Dependencies:** Phase 2.
+- **Tasks:**
+  - Implement `Plans`, `CreditWallets`, `CreditTransactions` models and seed `free`, `pro`, `business` plans.
+  - Hook registration to initialize Free plan + 100 `free_grant` credits atomically.
+  - Implement `CreditService` with `rs0` ACID transactions: `reserveCredits()` (expiring `planCredits` first), `finalizeReservedCredits()`, `refundReservedCredits()`, and `calculateCreditsFromWords()`.
+  - Implement `/api/v1/plans*`, `/api/v1/credits/*`, `/api/v1/usage/*`.
+  - Add worker maintenance sweeper for expired plan credits and stale reservations.
+- **Tests:** Concurrency integration test (`Promise.all` burst reservations proving `availableCredits >= 0`), idempotency key duplicate test, expiring-first deduction test.
+- **Risks:** Race conditions on concurrent deductions -> mitigate with MongoDB `rs0` transactions + atomic `$gte` preconditions.
+- **DoD:** Credit engine passes concurrency, idempotency, and refund tests.
+
+---
+
+## Phase 4 — AI Humanizer
+- **Objective:** Build the TipTap Humanizer workspace, BullMQ processing pipeline, Gemini adapter, and document saving.
+- **Dependencies:** Phase 2 (verified email gate), Phase 3 (credit reservation/finalization).
+- **Tasks:**
+  - Implement `HumanizationJobs`, `UsageRecords`, `AIConfigurations`, `PromptVersions`, `Documents`, `DocumentVersions` models + default seed config/prompt.
+  - Build `AIProvider`, `GeminiProvider`, `PromptRegistry`, and `OutputValidator` in `packages/ai`.
+  - Build `/api/v1/humanizer/jobs*` and `/api/v1/documents*` endpoints.
+  - Implement `humanizer.processor.ts` in `apps/worker` (retries, timeout, credit finalization/refund).
+  - Build Humanizer UI in `apps/web` (TipTap editor, config toolbar, TanStack Query polling, word-level diff view, save document).
+- **Tests:** Mocked `AIProvider` worker tests (valid output -> credit finalized; invalid/timeout -> bounded retry -> full credit refund), plan word-limit enforcement tests.
+- **Risks:** Prompt injection or malformed Gemini output -> mitigate with `<source_text>` delimiters and `OutputValidator`.
+- **DoD:** Verified users can humanize text, poll results, compare diffs, save documents, and receive automatic refunds on simulated AI failures.
+
+---
+
+## Phase 5 — Payments (Razorpay Orders)
+- **Objective:** Implement 30-day prepaid plan purchases via Razorpay Orders with idempotent verification and webhooks.
+- **Dependencies:** Phase 3 (Plans & CreditWallet), `UNRES-001` & `UNRES-002` business sign-off.
+- **Tasks:**
+  - Implement `Payments` and `WebhookEvents` models.
+  - Mount `express.raw()` for `/api/v1/payments/webhooks/razorpay` before `express.json()`.
+  - Build `RazorpayClient` in `packages/integrations` and shared idempotent `fulfillPaymentOrder()` service.
+  - Implement `/api/v1/payments/*` endpoints + Pricing & Checkout UI in `apps/web`.
+- **Tests:** Razorpay sandbox order -> verify signature -> webhook replay test (proving no double-credit) -> invalid signature `400` test.
+- **Risks:** Race between client `/verify` and async webhook -> mitigate with MongoDB transaction + `Payment.status !== "captured"` guard.
+- **DoD:** Sandbox payments grant 30-day plans and credits exactly once even under simultaneous callback + webhook delivery.
+
+---
+
+## Phase 6 — User Dashboard & Design System Polish
+- **Objective:** Deliver the complete, responsive user SaaS dashboard using `DESIGN_SYSTEM.md`.
+- **Dependencies:** Phases 2–5.
+- **Tasks:** Implement SCSS token system (light/dark themes), responsive sidebar/mobile nav, Overview, My Documents, Usage & Credits ledger, Subscription/Plan status, Payment history, and Profile/Security/Sessions settings.
+- **Tests:** Vitest component tests + Playwright E2E covering onboarding, humanization, document save/delete, and session revocation across desktop & mobile viewports.
+- **DoD:** All user dashboard routes responsive, accessible (keyboard/ARIA), and backed by live APIs.
+
+---
+
+## Phase 7 — Admin Dashboard & Analytics
+- **Objective:** Provide authorized operational, financial, and AI cost controls for administrators.
+- **Dependencies:** Phases 3–6.
+- **Tasks:**
+  - Implement `AuditLogs` model and audit middleware/helper.
+  - Build `/api/v1/admin/*` endpoints (overview KPIs, analytics, user search/suspend, plan CRUD, credit adjustments, payment/refund/webhook monitoring, AI job/config/prompt management).
+  - Build Admin UI in `apps/web` behind `admin` role guard.
+- **Tests:** RBAC `403` tests for non-admins, `AuditLog` creation verification on every admin mutation, revenue net-of-refunds calculation unit tests.
+- **DoD:** Admins can manage users, plans, credits, payments, and AI configs with full audit trails.
+
+---
+
+## Phase 8 — Notifications and Customer Support
+- **Objective:** Implement in-app + email notifications and internal text-only support tickets.
+- **Dependencies:** Phase 2 (EmailService), Phase 7 (Admin UI).
+- **Tasks:**
+  - Implement `Notifications`, `SupportTickets`, `SupportMessages` models.
+  - Hook notification triggers (welcome, payment, low credits, job failed, support reply).
+  - Build `/api/v1/notifications/*`, `/api/v1/support/*`, and `/api/v1/admin/support/*` + User/Admin UIs.
+- **Tests:** `isInternalNote` exclusion test (users never see admin internal notes), notification deduplication test, email delivery retry test.
+- **DoD:** Users receive notifications and can create/reply to tickets; admins can triage and resolve them.
+
+---
+
+## Phase 9 — Privacy, DPDP Compliance, and Production Readiness
+- **Objective:** Implement data export, account deletion/anonymization, monitoring, and full production hardening.
+- **Dependencies:** Phases 1–8.
+- **Tasks:**
+  - Implement `DeletionRequests` model, `/api/v1/privacy/*`, and `deletion.processor.ts` (session revocation + document/job text deletion + PII anonymization).
+  - Integrate Sentry in `apps/api`, `apps/worker`, `apps/web`.
+  - Complete Playwright E2E suite for all critical user journeys + security regression tests.
+  - Finalize production Dockerfiles, CI/CD deploy workflow, MongoDB Atlas backup verification, and health/graceful-shutdown checks.
+- **Tests:** Full Vitest + Playwright E2E + security checklist pass (IDOR, CSRF, webhook replay, negative credits, DPDP deletion).
+- **DoD:** Production readiness checklist 100% green.

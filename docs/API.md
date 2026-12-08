@@ -1,0 +1,165 @@
+# xzy.ai — REST API Specification (`/api/v1`)
+
+**Document Version:** 1.0  
+**Status:** Phase 0 Baseline  
+**Base Path:** `/api/v1`  
+**Validation:** Zod schemas shared via `packages/validation`
+
+---
+
+## 1. Conventions
+
+### 1.1 Authentication & Authorization
+- **Session Auth:** HTTP-only cookie (`xzy_session`) validated against hashed tokens in `Sessions`.
+- **CSRF / Origin Check:** Cookie-authenticated mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`, excluding `/payments/webhooks/razorpay`) require matching `Origin`/`Referer` + `X-CSRF-Token` header matching the CSRF cookie.
+- **Roles:** `Public` (no auth), `User` (authenticated, active), `VerifiedUser` (`emailVerifiedAt != null`), `Admin` (`role === "admin"`).
+
+### 1.2 Standard Response Envelopes
+**Success:**
+```json
+{
+  "success": true,
+  "data": {},
+  "meta": { "requestId": "req_..." }
+}
+```
+**Error:**
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INSUFFICIENT_CREDITS",
+    "message": "Not enough credits to process this request.",
+    "details": []
+  },
+  "meta": { "requestId": "req_..." }
+}
+```
+
+### 1.3 Pagination, Filtering, and Sorting
+List endpoints accept query params:
+- `page` (int >= 1, default `1`), `limit` (int 1–100, default `20`)
+- `sortBy` (whitelisted field), `sortOrder` (`asc` | `desc`, default `desc`)
+- Resource-specific filters (`status`, `search`, `from`, `to`)
+Paginated responses return `meta.pagination: { page, limit, total, totalPages }`.
+
+### 1.4 Idempotency
+Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST /payments/orders`) require an `Idempotency-Key` header (or body `idempotencyKey`, UUID v4). Replaying the same key returns the existing resource without duplicate side effects.
+
+---
+
+## 2. Endpoints by Module
+
+### 2.1 Health (`/health`)
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | Public | Liveness & readiness check (MongoDB + Redis ping) -> `200 { status: "ok", db: "up", redis: "up" }` or `503` |
+
+### 2.2 Authentication (`/auth`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `POST` | `/auth/register` | Public | `{ name, email, password, confirmPassword, acceptTerms: true }` | `201 { user }` (creates Free plan + 100 credits, sends verification email). `409 EMAIL_EXISTS`, `400 VALIDATION_ERROR` |
+| `POST` | `/auth/login` | Public | `{ email, password }` | `200 { user }` + sets `xzy_session` & CSRF cookies. `401 INVALID_CREDENTIALS`, `403 ACCOUNT_SUSPENDED`, `429 RATE_LIMITED` |
+| `POST` | `/auth/logout` | User | Empty | `200` (revokes current session, clears cookie) |
+| `POST` | `/auth/logout-all` | User | Empty | `200` (revokes all user sessions) |
+| `GET` | `/auth/me` | User | — | `200 { user, activePlan, walletSummary }` |
+| `POST` | `/auth/verify-email` | Public | `{ token }` | `200` (sets `emailVerifiedAt`). `400 INVALID_OR_EXPIRED_TOKEN` |
+| `POST` | `/auth/resend-verification` | User | Empty (rate-limited) | `200` |
+| `POST` | `/auth/forgot-password` | Public | `{ email }` | `200` (always returns 200 to prevent email enumeration) |
+| `POST` | `/auth/reset-password` | Public | `{ token, newPassword, confirmPassword }` | `200` (updates password, revokes all sessions). `400 INVALID_OR_EXPIRED_TOKEN` |
+| `GET` | `/auth/sessions` | User | — | `200 { sessions: [{ id, userAgent, ipAddress, lastActiveAt, isCurrent }] }` |
+| `DELETE` | `/auth/sessions/:id` | User | Param `id` (ObjectId) | `200` (revokes owned session). `404 NOT_FOUND` |
+
+### 2.3 Users (`/users`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/users/me` | User | — | `200 { user }` |
+| `PATCH` | `/users/me` | User | `{ name? }` | `200 { user }` |
+| `PATCH` | `/users/me/password` | User | `{ currentPassword, newPassword, confirmPassword }` | `200` (revokes other sessions). `401 INVALID_CREDENTIALS` |
+
+### 2.4 Plans (`/plans`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/plans` | Public | — | `200 { plans: [...] }` (active plans sorted by `sortOrder`) |
+| `GET` | `/plans/current` | User | — | `200 { activePlan, limits }` |
+
+### 2.5 Credits & Usage (`/credits`, `/usage`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/credits/wallet` | User | — | `200 { availableCredits, reservedCredits, planCredits, planCreditsExpiresAt, promoCredits }` |
+| `GET` | `/credits/transactions` | User | Query: `page, limit, type?` | `200 { transactions: [...] }` |
+| `GET` | `/usage/summary` | User | Query: `from?, to?` | `200 { totalJobs, completedJobs, creditsUsed, wordsProcessed }` |
+| `GET` | `/usage/history` | User | Query: `page, limit` | `200 { jobs: [...] }` |
+
+### 2.6 Humanization (`/humanizer`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `POST` | `/humanizer/jobs` | VerifiedUser | Header `Idempotency-Key`; Body `{ text, tone, writingLevel, rewriteIntensity, customInstructions?, documentId? }` (enforces plan `maxWordsPerJob` & `maxCustomInstructionChars`) | `202 { jobId, status: "queued", inputWordCount, reservedCredits }`. `402 INSUFFICIENT_CREDITS`, `403 EMAIL_NOT_VERIFIED`, `422 PLAN_LIMIT_EXCEEDED` |
+| `GET` | `/humanizer/jobs/:id` | User | Param `id` (ObjectId) | `200 { jobId, status, inputWordCount, outputWordCount?, outputText?, errorCode?, errorMessage?, createdAt, completedAt? }`. `404 NOT_FOUND` |
+| `POST` | `/humanizer/jobs/:id/cancel` | User | Param `id` | `200 { jobId, status: "cancelled" }` (only if `status === "queued"`; refunds credits). `409 JOB_ALREADY_PROCESSING` |
+| `POST` | `/humanizer/jobs/:id/retry` | User | Param `id`, Header `Idempotency-Key` | `202 { jobId, status: "queued" }` (creates new job from failed job params, reserves credits) |
+
+### 2.7 Documents (`/documents`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/documents` | User | Query: `page, limit, search?` | `200 { documents: [...] }` |
+| `POST` | `/documents` | User | `{ title, originalText, rewrittenText?, tiptapContentJson?, lastConfig?, jobId? }` | `201 { document }` |
+| `GET` | `/documents/:id` | User | Param `id` | `200 { document, versions: [...] }` |
+| `PATCH` | `/documents/:id` | User | `{ title?, originalText?, rewrittenText?, tiptapContentJson? }` | `200 { document }` |
+| `DELETE` | `/documents/:id` | User | Param `id` | `200` (hard-deletes document & versions) |
+
+### 2.8 Payments (`/payments`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `POST` | `/payments/orders` | VerifiedUser | Header `Idempotency-Key`; Body `{ planId }` | `201 { paymentId, razorpayOrderId, amountInPaise, currency, razorpayKeyId }`. `400 INVALID_PLAN`, `403 EMAIL_NOT_VERIFIED` |
+| `POST` | `/payments/verify` | VerifiedUser | `{ razorpayOrderId, razorpayPaymentId, razorpaySignature }` | `200 { payment, activePlan, wallet }` (runs idempotent fulfillment). `400 INVALID_SIGNATURE` |
+| `POST` | `/payments/webhooks/razorpay` | Razorpay HMAC | Raw JSON body + `X-Razorpay-Signature` + `x-razorpay-event-id` | `200 { received: true }`. `400 INVALID_WEBHOOK_SIGNATURE` |
+| `GET` | `/payments/history` | User | Query: `page, limit, status?` | `200 { payments: [...] }` |
+| `GET` | `/payments/:id` | User | Param `id` | `200 { payment }` |
+
+### 2.9 Notifications (`/notifications`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/notifications` | User | Query: `page, limit, unreadOnly?` | `200 { notifications: [...], unreadCount }` |
+| `PATCH` | `/notifications/:id/read` | User | Param `id` | `200 { notification }` |
+| `POST` | `/notifications/read-all` | User | Empty | `200 { updatedCount }` |
+| `GET` | `/notifications/preferences` | User | — | `200 { preferences }` |
+| `PATCH` | `/notifications/preferences` | User | `{ emailProduct?, emailBilling?, inAppAll? }` | `200 { preferences }` |
+
+### 2.10 Support (`/support`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `POST` | `/support/tickets` | User | `{ category, subject, message }` | `201 { ticket }` |
+| `GET` | `/support/tickets` | User | Query: `page, limit, status?` | `200 { tickets: [...] }` |
+| `GET` | `/support/tickets/:id` | User | Param `id` | `200 { ticket, messages: [...] }` (excludes `isInternalNote: true`) |
+| `POST` | `/support/tickets/:id/messages` | User | `{ body }` | `201 { message }` |
+
+### 2.11 Privacy (`/privacy`)
+| Method | Path | Auth | Request / Validation | Response / Errors |
+|---|---|---|---|---|
+| `GET` | `/privacy/export` | User | — | `200` (`application/json` attachment download of user data) |
+| `POST` | `/privacy/deletion-request` | User | `{ password, reason?, confirmText: "DELETE" }` | `201 { deletionRequest }` (revokes all sessions, schedules deletion). `401 INVALID_CREDENTIALS` |
+| `GET` | `/privacy/deletion-request` | User | — | `200 { deletionRequest | null }` |
+
+### 2.12 Admin (`/admin`) — All Require `Admin` Role (`403` otherwise)
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/admin/overview` | KPI summary (users, active 30-day plans, net revenue, refunds, AI costs, job failure rate, open tickets) |
+| `GET` | `/admin/analytics` | Time-series metrics (`from`, `to`, `granularity`) |
+| `GET` | `/admin/users` | Search/filter users (`search`, `planCode`, `status`, `page`, `limit`) |
+| `GET` | `/admin/users/:id` | Full user detail + wallet + payments + recent jobs |
+| `PATCH` | `/admin/users/:id/status` | Suspend or reactivate user (`{ status, reason }`, writes `AuditLog`, revokes sessions if suspended) |
+| `GET` | `/admin/plans` | List all plans (including inactive) |
+| `POST` | `/admin/plans` | Create plan (writes `AuditLog`) |
+| `PATCH` | `/admin/plans/:id` | Update plan price/credits/limits/active flag (writes `AuditLog`) |
+| `POST` | `/admin/credits/adjust` | Grant promo credits or reverse transaction (`{ userId, amount, type, reason }`, writes `AuditLog`) |
+| `GET` | `/admin/payments` | Filter all payments (`status`, `from`, `to`, `page`, `limit`) |
+| `POST` | `/admin/payments/:id/refund` | Trigger/record Razorpay refund (`{ amountInPaise?, reason }`, writes `AuditLog`) |
+| `GET` | `/admin/webhook-events` | Inspect Razorpay webhook delivery & failures |
+| `GET` | `/admin/jobs` | Monitor AI `HumanizationJobs` (`status`, `provider`, `page`, `limit`) |
+| `GET` | `/admin/ai-config` | View/update `AIConfigurations` & `PromptVersions` |
+| `PATCH` | `/admin/ai-config/:id` | Update active model/temperature/cost rates (writes `AuditLog`) |
+| `GET` | `/admin/support/tickets` | List all support tickets (`status`, `category`, `assignedAdminId`) |
+| `PATCH` | `/admin/support/tickets/:id` | Update status/assignment (`{ status?, assignedAdminId? }`) |
+| `POST` | `/admin/support/tickets/:id/messages` | Admin reply or internal note (`{ body, isInternalNote? }`) |
+| `GET` | `/admin/audit-logs` | Paginated, filterable `AuditLogs` |
