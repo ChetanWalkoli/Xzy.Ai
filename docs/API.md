@@ -58,17 +58,22 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 ### 2.2 Authentication (`/auth`)
 | Method | Path | Auth | Request / Validation | Response / Errors |
 |---|---|---|---|---|
-| `POST` | `/auth/register` | Public | `{ name, email, password, confirmPassword, acceptTerms: true }` | `201 { user }` (creates Free plan + 100 credits, sends verification email). `409 EMAIL_EXISTS`, `400 VALIDATION_ERROR` |
-| `POST` | `/auth/login` | Public | `{ email, password }` | `200 { user }` + sets `xzy_session` & CSRF cookies. `401 INVALID_CREDENTIALS`, `403 ACCOUNT_SUSPENDED`, `429 RATE_LIMITED` |
-| `POST` | `/auth/logout` | User | Empty | `200` (revokes current session, clears cookie) |
-| `POST` | `/auth/logout-all` | User | Empty | `200` (revokes all user sessions) |
-| `GET` | `/auth/me` | User | — | `200 { user, activePlan, walletSummary }` |
-| `POST` | `/auth/verify-email` | Public | `{ token }` | `200` (sets `emailVerifiedAt`). `400 INVALID_OR_EXPIRED_TOKEN` |
+| `POST` | `/auth/register` | Public | `{ name, email, password, confirmPassword, acceptTerms: true }` | `201 { user }` (creates user & enqueues verification email; Phase 3 adds Free plan + 100 credits). `409 EMAIL_EXISTS`, `400 VALIDATION_ERROR` |
+| `POST` | `/auth/login` | Public | `{ email, password }` | `200 { user, mfaRequired }` + sets `xzy_session` & `xzy_csrf` cookies. For `admin`, `mfaRequired: true` until TOTP verified. `401 INVALID_CREDENTIALS`, `403 ACCOUNT_SUSPENDED`, `429 RATE_LIMITED` |
+| `POST` | `/auth/logout` | User | Empty | `200` (revokes current session, clears cookies) |
+| `POST` | `/auth/logout-all` | User | Empty | `200` (revokes all user sessions, clears cookies) |
+| `GET` | `/auth/me` | User | — | `200 { user, mfaPending }` |
+| `POST` | `/auth/verify-email` | Public | `{ token }` | `200` (sets `emailVerifiedAt`, single-use atomic). `400 INVALID_OR_EXPIRED_TOKEN` |
 | `POST` | `/auth/resend-verification` | User | Empty (rate-limited) | `200` |
 | `POST` | `/auth/forgot-password` | Public | `{ email }` | `200` (always returns 200 to prevent email enumeration) |
-| `POST` | `/auth/reset-password` | Public | `{ token, newPassword, confirmPassword }` | `200` (updates password, revokes all sessions). `400 INVALID_OR_EXPIRED_TOKEN` |
-| `GET` | `/auth/sessions` | User | — | `200 { sessions: [{ id, userAgent, ipAddress, lastActiveAt, isCurrent }] }` |
-| `DELETE` | `/auth/sessions/:id` | User | Param `id` (ObjectId) | `200` (revokes owned session). `404 NOT_FOUND` |
+| `POST` | `/auth/reset-password` | Public | `{ token, newPassword, confirmPassword }` | `200` (updates password, revokes all sessions, single-use atomic). `400 INVALID_OR_EXPIRED_TOKEN` |
+| `POST` | `/auth/change-password` | User | `{ currentPassword, newPassword, confirmPassword }` | `200` (updates password, rotates current session & revokes other sessions). `401 INVALID_CREDENTIALS` |
+| `GET` | `/auth/sessions` | User | — | `200 { sessions: [{ id, userAgent, ipAddress, deviceLabel, lastActiveAt, expiresAt, isCurrent }] }` |
+| `DELETE` | `/auth/sessions/:sessionId` | User | Param `sessionId` (ObjectId) | `200` (revokes owned session). `404 NOT_FOUND` |
+| `POST` | `/auth/mfa/enroll` | Admin | Empty | `200 { otpauthUri, secretMasked }` (generates encrypted TOTP secret for enrollment) |
+| `POST` | `/auth/mfa/verify-enrollment` | Admin | `{ code }` | `200 { recoveryCodes }` (enables MFA, returns single-view hashed recovery codes, marks session MFA-verified) |
+| `POST` | `/auth/mfa/verify` | Admin | `{ code }` | `200 { user }` (verifies TOTP on login, rotates session & marks MFA-verified) |
+| `POST` | `/auth/mfa/recovery` | Admin | `{ recoveryCode }` | `200 { user }` (consumes single-use recovery code, rotates session & marks MFA-verified) |
 
 ### 2.3 Users (`/users`)
 | Method | Path | Auth | Request / Validation | Response / Errors |

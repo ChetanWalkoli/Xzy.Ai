@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@xzy/database": "workspace:*",
+    "@xzy/integrations": "workspace:*",
     "@xzy/queues": "workspace:*",
+    "bullmq": "^5.45.1",
     "dotenv": "^16.4.7",
     "zod": "^3.24.2"
   },

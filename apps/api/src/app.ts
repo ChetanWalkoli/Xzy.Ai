@@ -1,9 +1,20 @@
 import { randomUUID } from "node:crypto";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
-import { API_ROUTES } from "@xzy/api-contracts";
+import { API_ROUTES, API_V1_PREFIX } from "@xzy/api-contracts";
+import type { EmailJobPayload } from "@xzy/queues";
 import type { ApiErrorResponse, HealthStatusData } from "@xzy/shared-types";
+import { createCsrfMiddleware, createOriginValidationMiddleware } from "./middleware/csrf.js";
+import { type RateLimitStore } from "./middleware/rate-limit.js";
+import { AuthController, type CookieConfig } from "./modules/auth/auth.controller.js";
+import { createAuthRouter } from "./modules/auth/auth.routes.js";
+import { AuthService } from "./modules/auth/auth.service.js";
+import { createUsersRouter } from "./modules/users/users.routes.js";
+import { createAdminRouter } from "./modules/admin/admin.routes.js";
+import type { Argon2Options } from "./utils/crypto.js";
+import { AppError } from "./utils/errors.js";
 
 export interface HealthDependencies {
   checkDb: () => Promise<boolean>;
@@ -12,7 +23,14 @@ export interface HealthDependencies {
 
 export interface CreateAppOptions {
   environment: string;
+  webBaseUrl: string;
   allowedOrigins: string[];
+  sessionTtlHours: number;
+  cookieConfig: CookieConfig;
+  argon2: Argon2Options;
+  mfaEncryptionKey: string;
+  rateLimitStore: RateLimitStore;
+  enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   healthDeps: HealthDependencies;
 }
 
@@ -27,6 +45,7 @@ export function createApp(options: CreateAppOptions): Express {
     })
   );
   app.use(express.json({ limit: "1mb" }));
+  app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestId = req.header("x-request-id") ?? `req_${randomUUID()}`;
@@ -34,6 +53,9 @@ export function createApp(options: CreateAppOptions): Express {
     res.setHeader("x-request-id", requestId);
     next();
   });
+
+  app.use(createOriginValidationMiddleware(options.allowedOrigins));
+  app.use(createCsrfMiddleware());
 
   app.get(API_ROUTES.health, async (_req: Request, res: Response) => {
     const [dbUp, redisUp] = await Promise.all([
@@ -60,6 +82,19 @@ export function createApp(options: CreateAppOptions): Express {
     });
   });
 
+  const authService = new AuthService({
+    webBaseUrl: options.webBaseUrl,
+    sessionTtlHours: options.sessionTtlHours,
+    argon2: options.argon2,
+    mfaEncryptionKey: options.mfaEncryptionKey,
+    enqueueEmail: options.enqueueEmail
+  });
+  const authController = new AuthController(authService, options.cookieConfig);
+
+  app.use(`${API_V1_PREFIX}/auth`, createAuthRouter(authController, options.rateLimitStore));
+  app.use(`${API_V1_PREFIX}/users`, createUsersRouter());
+  app.use(`${API_V1_PREFIX}/admin`, createAdminRouter());
+
   app.use((_req: Request, res: Response) => {
     const payload: ApiErrorResponse = {
       success: false,
@@ -73,6 +108,20 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof AppError) {
+      const payload: ApiErrorResponse = {
+        success: false,
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.details ? { details: err.details } : {})
+        },
+        meta: { requestId: String(res.locals.requestId) }
+      };
+      res.status(err.statusCode).json(payload);
+      return;
+    }
+
     const message = err instanceof Error ? err.message : "Internal server error";
     const payload: ApiErrorResponse = {
       success: false,

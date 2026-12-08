@@ -1,18 +1,41 @@
 import { connectDatabase, disconnectDatabase, pingDatabase } from "@xzy/database";
-import { createRedisConnection, pingRedis } from "@xzy/queues";
+import { createEmailQueue, createRedisConnection, enqueueEmailJob, pingRedis } from "@xzy/queues";
 import { createApp } from "./app.js";
 import { loadApiEnv } from "./config/env.js";
+import { createRedisRateLimitStore } from "./middleware/rate-limit.js";
 
 async function start(): Promise<void> {
   const env = loadApiEnv();
   const redis = createRedisConnection(env.REDIS_URL);
 
   await connectDatabase(env.MONGODB_URI);
-  await pingRedis(redis);
+  const redisOk = await pingRedis(redis);
+  if (!redisOk) {
+    throw new Error("Redis connection check failed during API startup");
+  }
+
+  const emailQueue = createEmailQueue(redis);
 
   const app = createApp({
     environment: env.NODE_ENV,
+    webBaseUrl: env.WEB_BASE_URL,
     allowedOrigins: env.ALLOWED_ORIGINS.split(",").map((origin) => origin.trim()),
+    sessionTtlHours: env.SESSION_TTL_HOURS,
+    cookieConfig: {
+      domain: env.COOKIE_DOMAIN,
+      secure: env.COOKIE_SECURE,
+      sameSite: env.COOKIE_SAME_SITE
+    },
+    argon2: {
+      memoryCost: env.ARGON2_MEMORY_COST,
+      timeCost: env.ARGON2_TIME_COST,
+      parallelism: env.ARGON2_PARALLELISM
+    },
+    mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
+    rateLimitStore: createRedisRateLimitStore(redis),
+    enqueueEmail: async (payload) => {
+      await enqueueEmailJob(emailQueue, payload);
+    },
     healthDeps: {
       checkDb: pingDatabase,
       checkRedis: () => pingRedis(redis)
@@ -26,7 +49,7 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[api] received ${signal}, shutting down...`);
     server.close(async () => {
-      await Promise.allSettled([disconnectDatabase(), redis.quit()]);
+      await Promise.allSettled([emailQueue.close(), disconnectDatabase(), redis.quit()]);
       process.exit(0);
     });
   };

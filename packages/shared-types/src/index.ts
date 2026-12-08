@@ -1,5 +1,7 @@
 export type UserRole = "user" | "admin";
 
+export type UserStatus = "active" | "suspended" | "pending_deletion" | "anonymized";
+
 export interface ApiMeta {
   requestId: string;
   pagination?: {
@@ -42,4 +44,46 @@ export interface HealthStatusData {
     db: ServiceDependencyState;
     redis: ServiceDependencyState;
   };
+}
+
+export interface AuthUserDto {
+  id: string;
+  name: string;
+  email: string | null;
+  role: UserRole;
+  status: UserStatus;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  createdAt: string;
+}
+
+export interface SessionDto {
+  id: string;
+  userAgent: string;
+  ipAddress: string;
+  deviceLabel: string | null;
+  lastActiveAt: string;
+  expiresAt: string;
+  createdAt: string;
+  isCurrent: boolean;
+}
+
+export interface AuthLoginResult {
+  user: AuthUserDto;
+  mfaRequired: boolean;
+  mfaEnrollmentRequired: boolean;
+}
+
+export interface AuthMeResult {
+  user: AuthUserDto;
+  mfaPending: boolean;
+}
+
+export interface AdminMfaEnrollResult {
+  otpauthUri: string;
+  secretMasked: string;
+}
+
+export interface AdminMfaVerifyEnrollmentResult {
+  recoveryCodes: string[];
 }

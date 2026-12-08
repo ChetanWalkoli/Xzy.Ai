@@ -1,6 +1,9 @@
+import { Worker } from "bullmq";
 import { connectDatabase, disconnectDatabase } from "@xzy/database";
-import { QUEUE_NAMES, createRedisConnection, pingRedis } from "@xzy/queues";
+import { createEmailService } from "@xzy/integrations";
+import { QUEUE_NAMES, createRedisConnection, pingRedis, type EmailJobPayload } from "@xzy/queues";
 import { loadWorkerEnv } from "./config/env.js";
+import { createEmailJobProcessor } from "./processors/email.processor.js";
 
 async function startWorker(): Promise<void> {
   const env = loadWorkerEnv();
@@ -12,13 +15,36 @@ async function startWorker(): Promise<void> {
     throw new Error("Redis connection check failed during worker startup");
   }
 
-  console.log(
-    `[worker] connected (${env.NODE_ENV}); queues registered for Phase 2+: ${Object.values(QUEUE_NAMES).join(", ")}`
+  const emailService = createEmailService({
+    provider: env.EMAIL_PROVIDER,
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT,
+    secure: env.SMTP_SECURE,
+    from: env.SMTP_FROM,
+    user: env.SMTP_USER || undefined,
+    pass: env.SMTP_PASS || undefined
+  });
+
+  const emailWorker = new Worker<EmailJobPayload>(
+    QUEUE_NAMES.emailJobs,
+    createEmailJobProcessor(emailService),
+    {
+      connection: redis,
+      concurrency: 5
+    }
   );
+
+  emailWorker.on("failed", (job, err) => {
+    console.error(
+      `[worker:email] job failed id=${job?.id ?? "unknown"} attempt=${job?.attemptsMade ?? 0}: ${err.message}`
+    );
+  });
+
+  console.log(`[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}`);
 
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[worker] received ${signal}, shutting down...`);
-    await Promise.allSettled([disconnectDatabase(), redis.quit()]);
+    await Promise.allSettled([emailWorker.close(), disconnectDatabase(), redis.quit()]);
     process.exit(0);
   };
 

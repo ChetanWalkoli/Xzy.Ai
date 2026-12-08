@@ -1,3 +1,4 @@
+import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 
 export const QUEUE_NAMES = {
@@ -5,6 +6,17 @@ export const QUEUE_NAMES = {
   emailJobs: "email-jobs",
   maintenanceJobs: "maintenance-jobs"
 } as const;
+
+export type EmailJobType = "verification" | "password_reset" | "security_alert";
+
+export interface EmailJobPayload {
+  type: EmailJobType;
+  to: string;
+  recipientName: string;
+  actionUrl?: string;
+  eventSummary?: string;
+  idempotencyKey: string;
+}
 
 export function createRedisConnection(redisUrl: string): Redis {
   return new Redis(redisUrl, {
@@ -24,4 +36,29 @@ export async function pingRedis(redis: Redis): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function createEmailQueue(connection: Redis): Queue<EmailJobPayload> {
+  return new Queue<EmailJobPayload>(QUEUE_NAMES.emailJobs, {
+    connection,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: "exponential",
+        delay: 5000
+      },
+      removeOnComplete: 500,
+      removeOnFail: 1000
+    }
+  });
+}
+
+export async function enqueueEmailJob(
+  queue: Queue<EmailJobPayload>,
+  payload: EmailJobPayload
+): Promise<string | undefined> {
+  const job = await queue.add(payload.type, payload, {
+    jobId: payload.idempotencyKey
+  });
+  return job.id;
 }

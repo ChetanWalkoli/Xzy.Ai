@@ -1,55 +1,46 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { API_ROUTES, type HealthCheckResponse } from "@xzy/api-contracts";
-import styles from "./App.module.scss";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ProtectedRoute } from "./ProtectedRoute";
+import { RegisterPage } from "../features/auth/pages/RegisterPage";
+import { LoginPage } from "../features/auth/pages/LoginPage";
+import { VerifyEmailPage } from "../features/auth/pages/VerifyEmailPage";
+import { ForgotPasswordPage } from "../features/auth/pages/ForgotPasswordPage";
+import { ResetPasswordPage } from "../features/auth/pages/ResetPasswordPage";
+import { SecurityPage } from "../features/auth/pages/SecurityPage";
+import { AdminMfaPage } from "../features/auth/pages/AdminMfaPage";
 
 const queryClient = new QueryClient();
-
-const API_ORIGIN =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/api\/v1\/?$/, "") ?? "http://localhost:4000";
-
-async function fetchHealth(): Promise<HealthCheckResponse> {
-  const response = await fetch(`${API_ORIGIN}${API_ROUTES.health}`);
-  return (await response.json()) as HealthCheckResponse;
-}
-
-function BootstrapStatus() {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["health"],
-    queryFn: fetchHealth,
-    retry: false
-  });
-
-  return (
-    <main className={styles.shell}>
-      <section className={styles.card}>
-        <h1 className={styles.wordmark}>xzy.ai</h1>
-        <p className={styles.subtitle}>Phase 1 — Monorepo &amp; Infrastructure Bootstrap</p>
-
-        <div className={styles.statusRow}>
-          <span>API Status</span>
-          <span className={`${styles.mono} ${data?.data.status === "ok" ? styles.ok : styles.down}`}>
-            {isLoading ? "checking..." : isError ? "unreachable" : (data?.data.status ?? "unknown")}
-          </span>
-        </div>
-
-        <div className={styles.statusRow}>
-          <span>MongoDB (rs0)</span>
-          <span className={styles.mono}>{data?.data.dependencies.db ?? "—"}</span>
-        </div>
-
-        <div className={styles.statusRow}>
-          <span>Redis</span>
-          <span className={styles.mono}>{data?.data.dependencies.redis ?? "—"}</span>
-        </div>
-      </section>
-    </main>
-  );
-}
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BootstrapStatus />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/security"
+            element={
+              <ProtectedRoute>
+                <SecurityPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/mfa"
+            element={
+              <ProtectedRoute requiredRole="admin" allowMfaPending>
+                <AdminMfaPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }

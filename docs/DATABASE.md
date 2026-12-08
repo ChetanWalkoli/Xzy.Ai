@@ -64,7 +64,8 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
   - `emailVerificationExpiresAt`: `Date | null`
   - `passwordResetTokenHash`: `string | null`
   - `passwordResetExpiresAt`: `Date | null`
-  - `activePlan`: `{ planId: ObjectId (ref Plans), code: string, startedAt: Date, expiresAt: Date | null }` (required; defaults to Free)
+  - `mfa`: `{ enabled: boolean, secretEncrypted: string | null, recoveryCodeHashes: string[], enrolledAt: Date | null }` (mandatory for `role === "admin"`, `ADR-010`)
+  - `activePlan`: `{ planId: ObjectId (ref Plans), code: string, startedAt: Date, expiresAt: Date | null } | null` (optional until Phase 3 plan seeding)
   - `notificationPreferences`: `{ emailProduct: boolean, emailBilling: boolean, inAppAll: boolean }` (defaults `true`)
   - `acceptedTermsAt`: `Date` (required)
   - `lastLoginAt`: `Date | null`
@@ -82,6 +83,8 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
   - `tokenHash`: `string` (required, SHA-256 hex of raw cookie token)
   - `userAgent`: `string` (max 512 chars)
   - `ipAddress`: `string` (masked/truncated or full per privacy config, max 64 chars)
+  - `deviceLabel`: `string | null` (derived readable browser/OS label, max 120 chars)
+  - `mfaVerifiedAt`: `Date | null` (tracks TOTP verification on admin sessions)
   - `expiresAt`: `Date` (required)
   - `revokedAt`: `Date | null` (default `null`)
   - `lastActiveAt`: `Date` (required)
