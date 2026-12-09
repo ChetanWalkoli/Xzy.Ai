@@ -5,6 +5,7 @@ import type {
   AuthLoginResult,
   AuthMeResult,
   AuthUserDto,
+  CreatePaymentOrderResult,
   CreditLedgerEntryDto,
   CreditSummaryDto,
   CreditWalletDto,
@@ -12,9 +13,12 @@ import type {
   HumanizationHistoryItemDto,
   HumanizationJobDto,
   HumanizationResultDto,
+  PaymentDto,
   PlanDto,
   SessionDto,
-  UserPlanDto
+  UserPlanDto,
+  VerifyPaymentResult,
+  WebhookEventDto
 } from "@xzy/shared-types";
 
 export const API_V1_PREFIX = "/api/v1";
@@ -62,11 +66,21 @@ export const API_ROUTES = {
     result: (jobId: string) => `${API_V1_PREFIX}/humanizations/${jobId}/result`,
     cancel: (jobId: string) => `${API_V1_PREFIX}/humanizations/${jobId}/cancel`
   },
+  payments: {
+    orders: `${API_V1_PREFIX}/payments/orders`,
+    verify: `${API_V1_PREFIX}/payments/verify`,
+    webhook: `${API_V1_PREFIX}/payments/webhook`,
+    history: `${API_V1_PREFIX}/payments/history`,
+    byId: (paymentId: string) => `${API_V1_PREFIX}/payments/${paymentId}`
+  },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
     plans: `${API_V1_PREFIX}/admin/plans`,
     planById: (planId: string) => `${API_V1_PREFIX}/admin/plans/${planId}`,
-    creditsAdjust: `${API_V1_PREFIX}/admin/credits/adjust`
+    creditsAdjust: `${API_V1_PREFIX}/admin/credits/adjust`,
+    payments: `${API_V1_PREFIX}/admin/payments`,
+    paymentById: (paymentId: string) => `${API_V1_PREFIX}/admin/payments/${paymentId}`,
+    webhookEvents: `${API_V1_PREFIX}/admin/webhook-events`
   }
 } as const;
 
@@ -89,3 +103,8 @@ export type SubmitHumanizationResponse = ApiSuccessResponse<{ job: HumanizationJ
 export type HumanizationStatusResponse = ApiSuccessResponse<{ job: HumanizationJobDto }>;
 export type HumanizationResultResponse = ApiSuccessResponse<{ result: HumanizationResultDto }>;
 export type HumanizationHistoryResponse = ApiSuccessResponse<{ items: HumanizationHistoryItemDto[] }>;
+export type CreatePaymentOrderResponse = ApiSuccessResponse<CreatePaymentOrderResult>;
+export type VerifyPaymentResponse = ApiSuccessResponse<VerifyPaymentResult>;
+export type PaymentDetailResponse = ApiSuccessResponse<{ payment: PaymentDto }>;
+export type PaymentHistoryResponse = ApiSuccessResponse<{ payments: PaymentDto[] }>;
+export type AdminWebhookEventsResponse = ApiSuccessResponse<{ events: WebhookEventDto[] }>;

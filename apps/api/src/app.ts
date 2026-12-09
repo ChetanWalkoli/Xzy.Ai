@@ -5,6 +5,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { API_ROUTES, API_V1_PREFIX } from "@xzy/api-contracts";
 import { CreditServiceError } from "@xzy/database";
+import { RazorpayHttpClient, type RazorpayGateway } from "@xzy/integrations";
 import type { EmailJobPayload, HumanizationJobPayload } from "@xzy/queues";
 import type { ApiErrorResponse, HealthStatusData } from "@xzy/shared-types";
 import { createCsrfMiddleware, createOriginValidationMiddleware } from "./middleware/csrf.js";
@@ -24,8 +25,12 @@ import { createBillingRouter } from "./modules/billing/billing.routes.js";
 import { HumanizationsService } from "./modules/humanizations/humanizations.service.js";
 import { HumanizationsController } from "./modules/humanizations/humanizations.controller.js";
 import { createHumanizationsRouter } from "./modules/humanizations/humanizations.routes.js";
+import { PaymentFulfillmentService } from "./modules/payments/payment-fulfillment.service.js";
+import { PaymentsService } from "./modules/payments/payments.service.js";
+import { PaymentsController } from "./modules/payments/payments.controller.js";
+import { createPaymentsRouter } from "./modules/payments/payments.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
-import { AppError } from "./utils/errors.js";
+import { AppError, asyncHandler } from "./utils/errors.js";
 
 export interface HealthDependencies {
   checkDb: () => Promise<boolean>;
@@ -43,12 +48,24 @@ export interface CreateAppOptions {
   rateLimitStore: RateLimitStore;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   enqueueHumanization?: (payload: HumanizationJobPayload) => Promise<void>;
+  razorpay?: RazorpayGateway;
   healthDeps: HealthDependencies;
   creditRolloverEnabled?: boolean;
 }
 
 export function createApp(options: CreateAppOptions): Express {
   const app = express();
+
+  const creditsService = new CreditsService({
+    creditRolloverEnabled: options.creditRolloverEnabled ?? false
+  });
+  const plansService = new PlansService(creditsService);
+  const razorpay: RazorpayGateway =
+    options.razorpay ??
+    new RazorpayHttpClient({ keyId: "", keySecret: "", webhookSecret: "" });
+  const fulfillmentService = new PaymentFulfillmentService(plansService);
+  const paymentsService = new PaymentsService(razorpay, fulfillmentService);
+  const paymentsController = new PaymentsController(paymentsService);
 
   app.use(helmet());
   app.use(
@@ -57,8 +74,6 @@ export function createApp(options: CreateAppOptions): Express {
       credentials: true
     })
   );
-  app.use(express.json({ limit: "1mb" }));
-  app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestId = req.header("x-request-id") ?? `req_${randomUUID()}`;
@@ -66,6 +81,17 @@ export function createApp(options: CreateAppOptions): Express {
     res.setHeader("x-request-id", requestId);
     next();
   });
+
+  // Mount Razorpay webhook BEFORE express.json(), Origin, and CSRF middleware
+  // so signature verification runs on exact raw HTTP request bytes.
+  app.post(
+    API_ROUTES.payments.webhook,
+    express.raw({ type: "application/json", limit: "1mb" }),
+    asyncHandler(paymentsController.webhook)
+  );
+
+  app.use(express.json({ limit: "1mb" }));
+  app.use(cookieParser());
 
   app.use(createOriginValidationMiddleware(options.allowedOrigins));
   app.use(createCsrfMiddleware());
@@ -95,12 +121,8 @@ export function createApp(options: CreateAppOptions): Express {
     });
   });
 
-  const creditsService = new CreditsService({
-    creditRolloverEnabled: options.creditRolloverEnabled ?? false
-  });
-  const plansService = new PlansService(creditsService);
   const creditsController = new CreditsController(creditsService);
-  const plansController = new PlansController(plansService);
+  const plansController = new PlansController(plansService, () => razorpay.isConfigured());
   const humanizationsService = new HumanizationsService({
     creditsService,
     plansService,
@@ -139,7 +161,14 @@ export function createApp(options: CreateAppOptions): Express {
     `${API_V1_PREFIX}/humanizations`,
     createHumanizationsRouter(humanizationsController, options.rateLimitStore)
   );
-  app.use(`${API_V1_PREFIX}/admin`, createAdminRouter(plansController, creditsController));
+  app.use(
+    `${API_V1_PREFIX}/payments`,
+    createPaymentsRouter(paymentsController, options.rateLimitStore)
+  );
+  app.use(
+    `${API_V1_PREFIX}/admin`,
+    createAdminRouter(plansController, creditsController, paymentsController)
+  );
 
   app.use((_req: Request, res: Response) => {
     const payload: ApiErrorResponse = {

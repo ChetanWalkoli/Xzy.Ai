@@ -83,3 +83,6 @@ This document records confirmed architectural decisions, recommended engineering
 | **UNRES-004** | **Refund Policy** | Affects admin refund workflows & Razorpay API usage | Define eligibility window and partial vs. full refunds |
 | **UNRES-005** | **Statutory Retention Period** | Affects DPDP deletion & `Payments` / `AuditLogs` TTL | Confirm retention duration (e.g., 8 years under Indian tax/accounting law) |
 | **UNRES-007** | **Transactional Email Vendor** | Affects Phase 2/10 production setup | Resend, AWS SES, or Postmark |
+
+| **ADR-013** | **Razorpay Native HTTP Client** | Implemented `RazorpayHttpClient` using Node native `fetch` + Basic Auth + `crypto.timingSafeEqual` in `packages/integrations` rather than adding an unmaintained third-party SDK wrapper | Accepted |
+| **ADR-014** | **Paid Plan Overlap Supersession** | When a user purchases a paid plan while another plan is active, `PlansService.activatePaidPlanFromPayment` marks the prior `UserPlan` as `superseded` and activates the new 30-day plan + credits inside the fulfillment transaction; prorating/duration-stacking remains configurable if product policy changes | Provisional (Needs Product Approval) |

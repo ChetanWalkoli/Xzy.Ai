@@ -1,0 +1,793 @@
+import { createHmac } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import * as OTPAuth from "otpauth";
+import {
+  AuditLogModel,
+  CreditLedgerModel,
+  CreditReservationModel,
+  CreditWalletModel,
+  PaymentModel,
+  PlanModel,
+  SessionModel,
+  UserModel,
+  UserPlanModel,
+  WebhookEventModel,
+  connectDatabase,
+  disconnectDatabase
+} from "@xzy/database";
+import { API_ROUTES } from "@xzy/api-contracts";
+import {
+  verifyRazorpayCheckoutSignature,
+  verifyRazorpayWebhookSignature,
+  type RazorpayGateway,
+  type RazorpayOrderCreateParams,
+  type RazorpayOrderResponse,
+  type RazorpayPaymentResponse
+} from "@xzy/integrations";
+import { createApp } from "../app.js";
+import { createMemoryRateLimitStore } from "../middleware/rate-limit.js";
+import { seedDefaultPlans } from "../scripts/seed-plans.js";
+import { decryptSecret } from "../utils/crypto.js";
+
+const TEST_MONGO_URI =
+  process.env.TEST_MONGODB_URI ?? "mongodb://127.0.0.1:27018/xzy_ai_phase5_test?replicaSet=rs0";
+const TEST_MFA_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TEST_KEY_ID = "rzp_test_1234567890";
+const TEST_KEY_SECRET = "rzp_test_secret_1234567890";
+const TEST_WEBHOOK_SECRET = "rzp_test_webhook_secret_1234567890";
+
+function extractCookies(setCookieHeader: string[] | string | undefined): Record<string, string> {
+  const list = Array.isArray(setCookieHeader) ? setCookieHeader : setCookieHeader ? [setCookieHeader] : [];
+  const map: Record<string, string> = {};
+  for (const item of list) {
+    const [pair] = item.split(";");
+    if (!pair) continue;
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx === -1) continue;
+    map[pair.slice(0, eqIdx).trim()] = decodeURIComponent(pair.slice(eqIdx + 1).trim());
+  }
+  return map;
+}
+
+function cookieHeader(cookies: Record<string, string>): string {
+  return Object.entries(cookies)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("; ");
+}
+
+function signCheckout(orderId: string, paymentId: string): string {
+  return createHmac("sha256", TEST_KEY_SECRET).update(`${orderId}|${paymentId}`).digest("hex");
+}
+
+function signWebhook(rawBody: Buffer | string): string {
+  return createHmac("sha256", TEST_WEBHOOK_SECRET).update(rawBody).digest("hex");
+}
+
+describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
+  let app: ReturnType<typeof createApp>;
+  let orderCounter = 0;
+  let mockPaymentsById: Map<string, RazorpayPaymentResponse>;
+  let mockRazorpay: RazorpayGateway;
+
+  beforeAll(async () => {
+    await connectDatabase(TEST_MONGO_URI);
+  });
+
+  afterAll(async () => {
+    await Promise.all([
+      UserModel.deleteMany({}),
+      SessionModel.deleteMany({}),
+      PlanModel.deleteMany({}),
+      UserPlanModel.deleteMany({}),
+      CreditWalletModel.deleteMany({}),
+      CreditLedgerModel.deleteMany({}),
+      CreditReservationModel.deleteMany({}),
+      PaymentModel.deleteMany({}),
+      WebhookEventModel.deleteMany({}),
+      AuditLogModel.deleteMany({})
+    ]);
+    await disconnectDatabase();
+  });
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await Promise.all([
+      UserModel.deleteMany({}),
+      SessionModel.deleteMany({}),
+      PlanModel.deleteMany({}),
+      UserPlanModel.deleteMany({}),
+      CreditWalletModel.deleteMany({}),
+      CreditLedgerModel.deleteMany({}),
+      CreditReservationModel.deleteMany({}),
+      PaymentModel.deleteMany({}),
+      WebhookEventModel.deleteMany({}),
+      AuditLogModel.deleteMany({})
+    ]);
+    await seedDefaultPlans();
+
+    orderCounter = 0;
+    mockPaymentsById = new Map();
+
+    mockRazorpay = {
+      isConfigured: () => true,
+      isWebhookConfigured: () => true,
+      getKeyId: () => TEST_KEY_ID,
+      createOrder: async (params: RazorpayOrderCreateParams): Promise<RazorpayOrderResponse> => {
+        orderCounter += 1;
+        return {
+          id: `order_mock_${orderCounter}`,
+          amount: params.amountInPaise,
+          currency: params.currency,
+          receipt: params.receipt,
+          status: "created"
+        };
+      },
+      fetchPayment: async (paymentId: string): Promise<RazorpayPaymentResponse> => {
+        const found = mockPaymentsById.get(paymentId);
+        if (!found) {
+          throw new Error(`Mock Razorpay payment not found: ${paymentId}`);
+        }
+        return found;
+      },
+      verifyCheckoutSignature: ({ orderId, paymentId, signature }) =>
+        verifyRazorpayCheckoutSignature({
+          orderId,
+          paymentId,
+          signature,
+          keySecret: TEST_KEY_SECRET
+        }),
+      verifyWebhookSignature: (rawBody, signature) =>
+        verifyRazorpayWebhookSignature({
+          rawBody,
+          signature,
+          webhookSecret: TEST_WEBHOOK_SECRET
+        })
+    };
+
+    app = createApp({
+      environment: "test",
+      webBaseUrl: "http://localhost:5173",
+      allowedOrigins: ["http://localhost:5173"],
+      sessionTtlHours: 24,
+      cookieConfig: { domain: "", secure: false, sameSite: "lax" },
+      argon2: { memoryCost: 16384, timeCost: 2, parallelism: 1 },
+      mfaEncryptionKey: TEST_MFA_KEY,
+      rateLimitStore: createMemoryRateLimitStore(),
+      enqueueEmail: async () => {},
+      razorpay: mockRazorpay,
+      healthDeps: {
+        checkDb: async () => true,
+        checkRedis: async () => true
+      }
+    });
+  });
+
+  async function registerAndLoginUser(email = "payer@example.com") {
+    const regRes = await request(app)
+      .post(API_ROUTES.auth.register)
+      .set("Origin", "http://localhost:5173")
+      .send({
+        name: "Test Payer",
+        email,
+        password: "StrongPassword123!",
+        confirmPassword: "StrongPassword123!",
+        acceptTerms: true
+      });
+    expect(regRes.status).toBe(201);
+
+    await UserModel.updateOne({ email }, { $set: { emailVerifiedAt: new Date() } });
+
+    const loginRes = await request(app)
+      .post(API_ROUTES.auth.login)
+      .set("Origin", "http://localhost:5173")
+      .send({ email, password: "StrongPassword123!" });
+    expect(loginRes.status).toBe(200);
+
+    const cookies = extractCookies(loginRes.headers["set-cookie"]);
+    const user = await UserModel.findOne({ email }).lean();
+    return { cookies, userId: String(user!._id) };
+  }
+
+  async function createAdminAndLogin() {
+    await request(app)
+      .post(API_ROUTES.auth.register)
+      .set("Origin", "http://localhost:5173")
+      .send({
+        name: "Admin User",
+        email: "admin@example.com",
+        password: "AdminStrong123!",
+        confirmPassword: "AdminStrong123!",
+        acceptTerms: true
+      });
+    await UserModel.updateOne(
+      { email: "admin@example.com" },
+      { $set: { role: "admin", emailVerifiedAt: new Date() } }
+    );
+
+    const loginRes = await request(app)
+      .post(API_ROUTES.auth.login)
+      .set("Origin", "http://localhost:5173")
+      .send({ email: "admin@example.com", password: "AdminStrong123!" });
+    expect(loginRes.status).toBe(200);
+    const cookies = extractCookies(loginRes.headers["set-cookie"]);
+
+    const enrollRes = await request(app)
+      .post(API_ROUTES.auth.mfaEnroll)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({});
+    expect(enrollRes.status).toBe(200);
+
+    const admin = await UserModel.findOne({ email: "admin@example.com" })
+      .select("+mfa.secretEncrypted")
+      .lean();
+    const secretBase32 = decryptSecret(admin!.mfa.secretEncrypted!, TEST_MFA_KEY);
+    const totp = new OTPAuth.TOTP({
+      issuer: "xzy.ai",
+      label: "admin@example.com",
+      algorithm: "SHA1",
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(secretBase32)
+    });
+
+    const confirmRes = await request(app)
+      .post(API_ROUTES.auth.mfaVerifyEnrollment)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ code: totp.generate() });
+    expect(confirmRes.status).toBe(200);
+
+    return { cookies: { ...cookies, ...extractCookies(confirmRes.headers["set-cookie"]) } };
+  }
+
+  it("creates an order for a paid plan, enforces idempotency, and rejects free/invalid plans", async () => {
+    const { cookies } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+    const freePlan = await PlanModel.findOne({ slug: "free" }).lean();
+    expect(proPlan).toBeTruthy();
+    expect(freePlan).toBeTruthy();
+
+    // Free plan rejected for Razorpay order
+    const freeRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(freePlan!._id) });
+    expect(freeRes.status).toBe(400);
+
+    // Invalid plan rejected
+    const badRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: "507f1f77bcf86cd799439011" });
+    expect(badRes.status).toBe(404);
+
+    // Valid order creation with Idempotency-Key
+    const orderRes1 = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .set("Idempotency-Key", "idem-order-1")
+      .send({ planId: String(proPlan!._id) });
+    expect(orderRes1.status).toBe(201);
+    expect(orderRes1.body.data.razorpayOrderId).toBe("order_mock_1");
+    expect(orderRes1.body.data.amountInPaise).toBe(proPlan!.priceInPaise);
+    expect(orderRes1.body.data.currency).toBe(proPlan!.currency);
+    expect(orderRes1.body.data.payment.status).toBe("PENDING");
+
+    // Duplicate Idempotency-Key returns same order without calling Razorpay again
+    const orderRes2 = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .set("Idempotency-Key", "idem-order-1")
+      .send({ planId: String(proPlan!._id) });
+    expect(orderRes2.status).toBe(201);
+    expect(orderRes2.body.data.payment.id).toBe(orderRes1.body.data.payment.id);
+    expect(orderRes2.body.data.razorpayOrderId).toBe("order_mock_1");
+    expect(orderCounter).toBe(1);
+  });
+
+  it("verifies checkout signature, fetches payment from Razorpay, and fulfills plan + credits atomically", async () => {
+    const { cookies, userId } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    const orderRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const { razorpayOrderId, payment } = orderRes.body.data;
+
+    // Invalid signature rejected
+    const badSigRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_mock_1",
+        razorpay_signature: "0".repeat(64)
+      });
+    expect(badSigRes.status).toBe(400);
+
+    // Wrong user cannot verify or view payment
+    const otherUser = await registerAndLoginUser("other@example.com");
+    const wrongUserRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(otherUser.cookies))
+      .set("x-csrf-token", otherUser.cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_mock_1",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_mock_1")
+      });
+    expect(wrongUserRes.status).toBe(404);
+
+    const wrongViewRes = await request(app)
+      .get(API_ROUTES.payments.byId(payment.id))
+      .set("Cookie", cookieHeader(otherUser.cookies));
+    expect(wrongViewRes.status).toBe(404);
+
+    // Mock Razorpay payment as captured
+    mockPaymentsById.set("pay_mock_1", {
+      id: "pay_mock_1",
+      order_id: razorpayOrderId,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+
+    const verifyRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_mock_1",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_mock_1")
+      });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.data.fulfilled).toBe(true);
+    expect(verifyRes.body.data.payment.status).toBe("CAPTURED");
+    expect(verifyRes.body.data.payment.checkoutSignatureVerified).toBe(true);
+
+    // Wallet, ledger, active plan, audit log verified (100 free + pro credits)
+    const wallet = await CreditWalletModel.findOne({ userId }).lean();
+    expect(wallet?.availableCredits).toBe(100 + proPlan!.credits);
+
+    const activePlans = await UserPlanModel.find({ userId, status: "active" }).lean();
+    expect(activePlans).toHaveLength(1);
+    expect(String(activePlans[0]!.planId)).toBe(String(proPlan!._id));
+
+    const ledgerEntries = await CreditLedgerModel.find({ userId, type: "PLAN_GRANT" }).lean();
+    expect(ledgerEntries).toHaveLength(2);
+    expect(ledgerEntries.some((e) => e.amount === proPlan!.credits)).toBe(true);
+
+    const auditLogs = await AuditLogModel.find({ action: "payment.fulfilled" }).lean();
+    expect(auditLogs).toHaveLength(1);
+
+    // Repeat verification is idempotent — no duplicate credits
+    const repeatRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_mock_1",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_mock_1")
+      });
+    expect(repeatRes.status).toBe(200);
+    const walletAfter = await CreditWalletModel.findOne({ userId }).lean();
+    expect(walletAfter?.availableCredits).toBe(100 + proPlan!.credits);
+    const ledgerAfter = await CreditLedgerModel.find({ userId, type: "PLAN_GRANT" }).lean();
+    expect(ledgerAfter).toHaveLength(2);
+  });
+
+  it("handles raw-body webhook signature verification, deduplication, and webhook-before-checkout ordering", async () => {
+    const { cookies, userId } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    const orderRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const { razorpayOrderId } = orderRes.body.data;
+
+    const webhookPayload = JSON.stringify({
+      event: "payment.captured",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_wh_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "captured",
+            captured: true,
+            amount_refunded: 0
+          }
+        }
+      }
+    });
+
+    // Invalid webhook signature rejected
+    const badWhRes = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", "bad_signature")
+      .set("x-razorpay-event-id", "evt_bad_1")
+      .send(webhookPayload);
+    expect(badWhRes.status).toBe(400);
+
+    // Valid webhook arrives BEFORE frontend checkout verification
+    const validSig = signWebhook(Buffer.from(webhookPayload, "utf8"));
+    const whRes1 = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", validSig)
+      .set("x-razorpay-event-id", "evt_cap_1")
+      .send(webhookPayload);
+    expect(whRes1.status).toBe(200);
+    expect(Boolean(whRes1.body.data.duplicate)).toBe(false);
+
+    // Duplicate webhook with same event ID
+    const whRes2 = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", validSig)
+      .set("x-razorpay-event-id", "evt_cap_1")
+      .send(webhookPayload);
+    expect(whRes2.status).toBe(200);
+    expect(whRes2.body.data.duplicate).toBe(true);
+
+    // Frontend checkout verification arrives AFTER webhook
+    mockPaymentsById.set("pay_wh_1", {
+      id: "pay_wh_1",
+      order_id: razorpayOrderId,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+    const verifyAfterRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_wh_1",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_wh_1")
+      });
+    expect(verifyAfterRes.status).toBe(200);
+    expect(verifyAfterRes.body.data.payment.status).toBe("CAPTURED");
+
+    // Still only 1 paid credit grant & 2 total PLAN_GRANT ledger entries (free + pro)
+    const wallet = await CreditWalletModel.findOne({ userId }).lean();
+    expect(wallet?.availableCredits).toBe(100 + proPlan!.credits);
+    const ledger = await CreditLedgerModel.find({ userId, type: "PLAN_GRANT" }).lean();
+    expect(ledger).toHaveLength(2);
+  });
+
+  it("never grants credits for authorized-only, failed, or amount-mismatched payments", async () => {
+    const { cookies, userId } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    // 1) Authorized but uncaptured
+    const order1 = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const ord1 = order1.body.data.razorpayOrderId;
+
+    mockPaymentsById.set("pay_auth_only", {
+      id: "pay_auth_only",
+      order_id: ord1,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "authorized",
+      captured: false,
+      amount_refunded: 0
+    });
+    const verifyAuthRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: ord1,
+        razorpay_payment_id: "pay_auth_only",
+        razorpay_signature: signCheckout(ord1, "pay_auth_only")
+      });
+    expect(verifyAuthRes.status).toBe(409);
+    const authPaymentDoc = await PaymentModel.findOne({ razorpayOrderId: ord1 }).lean();
+    expect(authPaymentDoc?.status).toBe("AUTHORIZED");
+
+    // 2) Failed payment webhook
+    const order2 = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const ord2 = order2.body.data.razorpayOrderId;
+    const failBody = JSON.stringify({
+      event: "payment.failed",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_failed_1",
+            order_id: ord2,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "failed",
+            captured: false,
+            amount_refunded: 0,
+            error_code: "BAD_REQUEST_ERROR",
+            error_description: "Payment declined"
+          }
+        }
+      }
+    });
+    const failRes = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(failBody))
+      .set("x-razorpay-event-id", "evt_fail_1")
+      .send(failBody);
+    expect(failRes.status).toBe(200);
+    const failedDoc = await PaymentModel.findOne({ razorpayOrderId: ord2 }).lean();
+    expect(failedDoc?.status).toBe("FAILED");
+    expect(failedDoc?.failureCode).toBe("BAD_REQUEST_ERROR");
+
+    // 3) Amount mismatch rejected
+    const order3 = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const ord3 = order3.body.data.razorpayOrderId;
+    mockPaymentsById.set("pay_mismatch", {
+      id: "pay_mismatch",
+      order_id: ord3,
+      amount: 100, // mismatched!
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+    const mismatchRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: ord3,
+        razorpay_payment_id: "pay_mismatch",
+        razorpay_signature: signCheckout(ord3, "pay_mismatch")
+      });
+    expect(mismatchRes.status).toBe(409);
+
+    const wallet = await CreditWalletModel.findOne({ userId }).lean();
+    expect(wallet?.availableCredits).toBe(100);
+    const activePlans = await UserPlanModel.find({ userId, status: "active" }).lean();
+    expect(activePlans).toHaveLength(1);
+    expect(activePlans[0]!.planSlug).toBe("free");
+  });
+
+  it("rolls back payment status cleanly if fulfillment fails mid-transaction", async () => {
+    const { cookies, userId } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    const orderRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const { razorpayOrderId } = orderRes.body.data;
+
+    mockPaymentsById.set("pay_rollback", {
+      id: "pay_rollback",
+      order_id: razorpayOrderId,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+
+    // Force CreditLedgerModel.create to throw inside the transaction
+    vi.spyOn(CreditLedgerModel, "create").mockRejectedValueOnce(new Error("Simulated ledger failure"));
+
+    const verifyRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_rollback",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_rollback")
+      });
+    expect(verifyRes.status).toBe(500);
+
+    // Payment must remain PENDING (not CAPTURED), and only initial free plan/wallet remain
+    const paymentDoc = await PaymentModel.findOne({ razorpayOrderId }).lean();
+    expect(paymentDoc?.status).toBe("PENDING");
+    const activePlans = await UserPlanModel.find({ userId, status: "active" }).lean();
+    expect(activePlans).toHaveLength(1);
+    expect(activePlans[0]!.planSlug).toBe("free");
+    const wallet = await CreditWalletModel.findOne({ userId }).lean();
+    expect(wallet?.availableCredits).toBe(100);
+  });
+
+  it("handles partial and full refund webhooks while preserving immutable ledger and exposes admin audit routes with MFA", async () => {
+    const { cookies, userId } = await registerAndLoginUser();
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    const orderRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    const { razorpayOrderId, payment } = orderRes.body.data;
+
+    mockPaymentsById.set("pay_ref_1", {
+      id: "pay_ref_1",
+      order_id: razorpayOrderId,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+
+    await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: "pay_ref_1",
+        razorpay_signature: signCheckout(razorpayOrderId, "pay_ref_1")
+      });
+
+    // Partial refund
+    const partialAmount = Math.floor(proPlan!.priceInPaise / 2);
+    const partialBody = JSON.stringify({
+      event: "refund.processed",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_ref_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "captured",
+            captured: true,
+            amount_refunded: partialAmount
+          }
+        },
+        refund: {
+          entity: {
+            id: "rfnd_part_1",
+            payment_id: "pay_ref_1",
+            amount: partialAmount
+          }
+        }
+      }
+    });
+    const partialRes = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(partialBody))
+      .set("x-razorpay-event-id", "evt_rfnd_1")
+      .send(partialBody);
+    expect(partialRes.status).toBe(200);
+
+    let payDoc = await PaymentModel.findById(payment.id).lean();
+    expect(payDoc?.status).toBe("PARTIALLY_REFUNDED");
+    expect(payDoc?.refundedAmountInPaise).toBe(partialAmount);
+    expect(payDoc?.refundIds).toContain("rfnd_part_1");
+
+    // Full refund
+    const fullBody = JSON.stringify({
+      event: "refund.processed",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_ref_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "refunded",
+            captured: true,
+            amount_refunded: proPlan!.priceInPaise
+          }
+        },
+        refund: {
+          entity: {
+            id: "rfnd_full_2",
+            payment_id: "pay_ref_1",
+            amount: proPlan!.priceInPaise - partialAmount
+          }
+        }
+      }
+    });
+    const fullRes = await request(app)
+      .post(API_ROUTES.payments.webhook)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(fullBody))
+      .set("x-razorpay-event-id", "evt_rfnd_2")
+      .send(fullBody);
+    expect(fullRes.status).toBe(200);
+
+    payDoc = await PaymentModel.findById(payment.id).lean();
+    expect(payDoc?.status).toBe("REFUNDED");
+    expect(payDoc?.refundedAmountInPaise).toBe(proPlan!.priceInPaise);
+
+    // Ledger remains intact (no silent deletion: free grant + pro grant)
+    const ledgerCount = await CreditLedgerModel.countDocuments({ userId });
+    expect(ledgerCount).toBe(2);
+
+    // User payment history
+    const historyRes = await request(app)
+      .get(API_ROUTES.payments.history)
+      .set("Cookie", cookieHeader(cookies));
+    expect(historyRes.status).toBe(200);
+    expect(historyRes.body.data.payments).toHaveLength(1);
+    expect(historyRes.body.data.payments[0].status).toBe("REFUNDED");
+
+    // Ordinary user cannot access admin payment routes
+    const userAdminRes = await request(app)
+      .get(API_ROUTES.admin.payments)
+      .set("Cookie", cookieHeader(cookies));
+    expect(userAdminRes.status).toBe(403);
+
+    // MFA-verified admin can inspect payments and webhook events
+    const admin = await createAdminAndLogin();
+    const adminPaymentsRes = await request(app)
+      .get(API_ROUTES.admin.payments)
+      .set("Cookie", cookieHeader(admin.cookies));
+    expect(adminPaymentsRes.status).toBe(200);
+    expect(adminPaymentsRes.body.data.payments).toHaveLength(1);
+
+    const adminDetailRes = await request(app)
+      .get(API_ROUTES.admin.paymentById(payment.id))
+      .set("Cookie", cookieHeader(admin.cookies));
+    expect(adminDetailRes.status).toBe(200);
+    expect(adminDetailRes.body.data.payment.razorpayOrderId).toBe(razorpayOrderId);
+
+    const adminWebhooksRes = await request(app)
+      .get(API_ROUTES.admin.webhookEvents)
+      .set("Cookie", cookieHeader(admin.cookies));
+    expect(adminWebhooksRes.status).toBe(200);
+    expect(adminWebhooksRes.body.data.events.length).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -1,4 +1,4 @@
-import type { Types } from "mongoose";
+import type { ClientSession, Types } from "mongoose";
 import {
   AuditLogModel,
   PlanModel,
@@ -214,12 +214,15 @@ export class PlansService {
    * Prepared internal hook for Phase 5 Razorpay verified payment fulfillment.
    * Never exposed directly to frontend clients.
    */
-  async activatePaidPlanFromPayment(params: {
-    userId: Types.ObjectId | string;
-    planId: string;
-    paymentId: string;
-  }): Promise<UserPlanDto> {
-    return withMongoTransaction(async (session) => {
+  async activatePaidPlanFromPayment(
+    params: {
+      userId: Types.ObjectId | string;
+      planId: string;
+      paymentId: string;
+    },
+    externalSession?: ClientSession
+  ): Promise<UserPlanDto> {
+    const run = async (session: ClientSession): Promise<UserPlanDto> => {
       const plan = await PlanModel.findOne({ _id: params.planId, isActive: true }).session(session);
       if (!plan) {
         throw new AppError(404, "PLAN_NOT_FOUND", "Paid plan not found or inactive.");
@@ -271,7 +274,9 @@ export class PlansService {
       }
 
       return toUserPlanDto(created!);
-    });
+    };
+
+    return externalSession ? run(externalSession) : withMongoTransaction(run);
   }
 
   async expireOutdatedPlans(): Promise<number> {

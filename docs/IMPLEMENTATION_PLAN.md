@@ -143,3 +143,14 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
   - Finalize production Dockerfiles, CI/CD deploy workflow, MongoDB Atlas backup verification, and health/graceful-shutdown checks.
 - **Tests:** Full Vitest + Playwright E2E + security checklist pass (IDOR, CSRF, webhook replay, negative credits, DPDP deletion).
 - **DoD:** Production readiness checklist 100% green.
+
+
+---
+
+## Phase 5 — Razorpay Payment Integration (Completed)
+- Added `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` validation in `apps/api/src/config/env.ts`.
+- Implemented `RazorpayGateway`, `RazorpayHttpClient`, constant-time signature verification, and webhook deduplication helpers in `packages/integrations`.
+- Added `PaymentModel` and `WebhookEventModel` in `packages/database` with unique/partial-unique indexes and immutable `planSnapshot`.
+- Implemented centralized ACID `PaymentFulfillmentService`, `PaymentsService`, `PaymentsController`, `/api/v1/payments/*`, raw-body webhook route, and admin MFA-protected `/api/v1/admin/payments*` + `/api/v1/admin/webhook-events`.
+- Integrated Razorpay Checkout (`usePlanCheckout`, `PricingPage`, `BillingPage`, payment history table) in `apps/web`.
+- Verified with unit tests (`packages/integrations`), real MongoDB `rs0` integration tests (`apps/api/src/tests/payments.integration.test.ts`), and Playwright E2E tests (`e2e/payments.spec.ts`).

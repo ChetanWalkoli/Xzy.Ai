@@ -105,3 +105,14 @@
 | **Role escalation** | Server-side `requireRole("admin")` middleware | `user` token calling `/admin/*` -> `403` |
 | **Session hijacking / reuse** | HttpOnly + Secure + SHA-256 hashed DB tokens + logout-all | Revoked/expired token test -> `401` |
 | **Disposable-email credit farming** | Email verification gate + IP rate limit + domain blocklist | Unverified user calling `/humanizer/jobs` -> `403` |
+
+
+---
+
+## Phase 5 — Payment & Webhook Security Controls
+
+- **Raw-Body Webhook HMAC:** `POST /api/v1/payments/webhook` is mounted in `apps/api/src/app.ts` with `express.raw({ type: "application/json", limit: "1mb" })` BEFORE `express.json()`, `originValidation`, and `csrfProtection` so Razorpay's HMAC-SHA256 signature is verified against unmodified request bytes.
+- **Constant-Time Verification:** Both Checkout signatures (`orderId|paymentId` with `RAZORPAY_KEY_SECRET`) and Webhook signatures (`rawBody` with `RAZORPAY_WEBHOOK_SECRET`) use `crypto.timingSafeEqual`.
+- **Independent Server Verification:** `POST /api/v1/payments/verify` fetches the payment from Razorpay (`GET /v1/payments/:id`) and verifies `order_id`, `amount`, `currency`, and `captured` status before fulfillment.
+- **No Frontend Secrets:** `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` are strictly backend-only (`apps/api/src/config/env.ts`); `apps/web` only receives public `razorpayKeyId` when creating an order.
+- **No Card Data Storage:** Razorpay Checkout handles all payment instruments; MongoDB stores only order/payment IDs, amounts, statuses, and non-sensitive plan snapshots.

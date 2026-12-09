@@ -242,3 +242,68 @@ export interface HumanizationHistoryItemDto {
   createdAt: string;
   completedAt: string | null;
 }
+
+export type PaymentStatus =
+  | "CREATED"
+  | "PENDING"
+  | "AUTHORIZED"
+  | "CAPTURED"
+  | "FAILED"
+  | "CANCELLED"
+  | "REFUNDED"
+  | "PARTIALLY_REFUNDED";
+
+export type WebhookProcessingStatus = "RECEIVED" | "PROCESSED" | "IGNORED" | "FAILED";
+
+export interface PaymentPlanSnapshot {
+  slug: string;
+  name: string;
+  priceInPaise: number;
+  currency: string;
+  credits: number;
+  durationDays: number;
+}
+
+export interface PaymentDto {
+  id: string;
+  internalOrderId: string;
+  razorpayOrderId: string;
+  razorpayPaymentId: string | null;
+  amountInPaise: number;
+  currency: string;
+  status: PaymentStatus;
+  checkoutSignatureVerified: boolean;
+  refundedAmountInPaise: number;
+  planSnapshot: PaymentPlanSnapshot;
+  paymentCapturedAt: string | null;
+  planActivatedAt: string | null;
+  failureCode: string | null;
+  failureDescription: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePaymentOrderResult {
+  payment: PaymentDto;
+  razorpayKeyId: string;
+  razorpayOrderId: string;
+  amountInPaise: number;
+  currency: string;
+}
+
+export interface VerifyPaymentResult {
+  payment: PaymentDto;
+  fulfilled: boolean;
+}
+
+export interface WebhookEventDto {
+  id: string;
+  razorpayEventId: string;
+  eventType: string;
+  relatedOrderId: string | null;
+  relatedPaymentId: string | null;
+  processingStatus: WebhookProcessingStatus;
+  failureReason: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+}

@@ -379,3 +379,16 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
 - **Indexes & Constraints:**
   - `{ userId: 1, status: 1 }`, `{ status: 1, scheduledFor: 1 }`
 - **Retention:** Retained as anonymized compliance proof (`userId` + timestamps, no PII).
+
+
+---
+
+## Phase 5 — Payment & Webhook Collections
+
+### `payments` (`PaymentModel`)
+- Fields: `userId`, `planId`, `internalOrderId` (unique), `razorpayOrderId` (unique), `razorpayPaymentId` (partial unique when string), `amountInPaise` (integer), `currency`, `status` (`CREATED | PENDING | AUTHORIZED | CAPTURED | FAILED | CANCELLED | REFUNDED | PARTIALLY_REFUNDED`), `checkoutSignatureVerified`, `paymentCapturedAt`, `planActivatedAt`, `failureCode`, `failureDescription`, `refundedAmountInPaise`, `refundIds`, `idempotencyKey`, `planSnapshot` (immutable plan snapshot at order creation), `createdAt`, `updatedAt`.
+- Indexes: `{ internalOrderId: 1 }` (unique), `{ razorpayOrderId: 1 }` (unique), `{ userId: 1, idempotencyKey: 1 }` (unique), `{ razorpayPaymentId: 1 }` (partial unique), `{ userId: 1, createdAt: -1 }`, `{ status: 1, createdAt: -1 }`.
+
+### `webhookEvents` (`WebhookEventModel`)
+- Fields: `provider` (`"razorpay"`), `razorpayEventId`, `eventType`, `relatedOrderId`, `relatedPaymentId`, `processingStatus` (`RECEIVED | PROCESSED | IGNORED | FAILED`), `receivedAt`, `processedAt`, `failureReason`.
+- Indexes: `{ provider: 1, razorpayEventId: 1 }` (unique), `{ receivedAt: -1 }`.

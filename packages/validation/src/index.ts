@@ -227,3 +227,42 @@ export const humanizationHistoryQuerySchema = paginationQuerySchema.extend({
 
 export type SubmitHumanizationInput = z.infer<typeof submitHumanizationSchema>;
 export type HumanizationHistoryQuery = z.infer<typeof humanizationHistoryQuerySchema>;
+
+export const createPaymentOrderSchema = z.object({
+  planId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid plan ID"),
+  idempotencyKey: z.string().trim().min(8).max(128).optional()
+});
+
+export const verifyPaymentSchema = z.object({
+  razorpay_order_id: z.string().trim().min(4).max(128),
+  razorpay_payment_id: z.string().trim().min(4).max(128),
+  razorpay_signature: z.string().trim().min(16).max(256)
+});
+
+export const paymentIdParamSchema = z.object({
+  paymentId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid payment ID")
+});
+
+export const paymentHistoryQuerySchema = paginationQuerySchema.extend({
+  status: z
+    .enum([
+      "CREATED",
+      "PENDING",
+      "AUTHORIZED",
+      "CAPTURED",
+      "FAILED",
+      "CANCELLED",
+      "REFUNDED",
+      "PARTIALLY_REFUNDED"
+    ])
+    .optional()
+});
+
+export const adminPaymentsQuerySchema = paymentHistoryQuerySchema.extend({
+  search: z.string().trim().max(120).optional()
+});
+
+export type CreatePaymentOrderInput = z.infer<typeof createPaymentOrderSchema>;
+export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
+export type PaymentHistoryQuery = z.infer<typeof paymentHistoryQuerySchema>;
+export type AdminPaymentsQuery = z.infer<typeof adminPaymentsQuerySchema>;

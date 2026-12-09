@@ -3,7 +3,10 @@ import type { CreatePlanInput, UpdatePlanInput } from "@xzy/validation";
 import type { PlansService } from "./plans.service.js";
 
 export class PlansController {
-  constructor(private readonly plansService: PlansService) {}
+  constructor(
+    private readonly plansService: PlansService,
+    private readonly isPaymentsConfigured: () => boolean = () => false
+  ) {}
 
   private sendSuccess<T>(res: Response, status: number, data: T): void {
     res.status(status).json({
@@ -15,7 +18,7 @@ export class PlansController {
 
   listPublic = async (_req: Request, res: Response): Promise<void> => {
     const plans = await this.plansService.listPublicPlans();
-    this.sendSuccess(res, 200, { plans });
+    this.sendSuccess(res, 200, { plans, paymentsConfigured: this.isPaymentsConfigured() });
   };
 
   getBySlug = async (req: Request, res: Response): Promise<void> => {

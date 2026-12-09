@@ -1,4 +1,5 @@
 import { connectDatabase, disconnectDatabase, pingDatabase } from "@xzy/database";
+import { RazorpayHttpClient } from "@xzy/integrations";
 import {
   createEmailQueue,
   createHumanizationQueue,
@@ -24,6 +25,16 @@ async function start(): Promise<void> {
   const emailQueue = createEmailQueue(redis);
   const humanizationQueue = createHumanizationQueue(redis);
 
+  const razorpay = new RazorpayHttpClient({
+    keyId: env.RAZORPAY_KEY_ID,
+    keySecret: env.RAZORPAY_KEY_SECRET,
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET
+  });
+
+  if (!razorpay.isConfigured()) {
+    console.warn("[api] Razorpay credentials not set; paid checkout is disabled.");
+  }
+
   const app = createApp({
     environment: env.NODE_ENV,
     webBaseUrl: env.WEB_BASE_URL,
@@ -48,6 +59,7 @@ async function start(): Promise<void> {
     enqueueHumanization: async (payload) => {
       await enqueueHumanizationJob(humanizationQueue, payload);
     },
+    razorpay,
     healthDeps: {
       checkDb: pingDatabase,
       checkRedis: () => pingRedis(redis)

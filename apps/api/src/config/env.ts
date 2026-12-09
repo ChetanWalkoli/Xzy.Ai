@@ -31,7 +31,10 @@ const apiEnvSchema = z.object({
   CREDIT_ROLLOVER_ENABLED: z
     .enum(["true", "false"])
     .default("false")
-    .transform((v) => v === "true")
+    .transform((v) => v === "true"),
+  RAZORPAY_KEY_ID: z.string().optional().default(""),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(""),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default("")
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

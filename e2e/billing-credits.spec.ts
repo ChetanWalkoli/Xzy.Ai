@@ -35,11 +35,13 @@ test("pricing, registration free-plan grant, credits ledger, and billing page fl
   await expect(page.getByText("Credit Wallet & Ledger")).toBeVisible();
   await expect(page.getByText("PLAN_GRANT")).toBeVisible();
 
-  // 4. Navigate to Billing page and verify Free plan is active & paid checkout is Phase 5
+  // 4. Navigate to Billing page and verify Free plan is active & paid checkout is gated
   await page.getByRole("link", { name: "Billing" }).click();
   await expect(page).toHaveURL(/\/billing$/);
   await expect(page.getByRole("heading", { name: "Current Plan" })).toBeVisible();
-  await expect(page.getByText("Upgrade (Phase 5)").first()).toBeDisabled();
+  await expect(
+    page.getByText(/Payments unavailable|Verify email first/).first()
+  ).toBeVisible();
 
   // Clean up test messages from Mailpit
   await request.delete("http://127.0.0.1:8025/api/v1/messages");

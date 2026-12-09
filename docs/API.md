@@ -172,3 +172,22 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 | `PATCH` | `/admin/support/tickets/:id` | Update status/assignment (`{ status?, assignedAdminId? }`) |
 | `POST` | `/admin/support/tickets/:id/messages` | Admin reply or internal note (`{ body, isInternalNote? }`) |
 | `GET` | `/admin/audit-logs` | Paginated, filterable `AuditLogs` |
+
+
+---
+
+## Phase 5 — Payment & Webhook Endpoints
+
+### Authenticated User Payment Endpoints
+- `POST /api/v1/payments/orders` — Requires auth, CSRF, origin, verified email, rate limit. Body: `{ planId }`, optional `Idempotency-Key` header. Returns `201` with `{ payment, razorpayOrderId, razorpayKeyId, amountInPaise, currency }`.
+- `POST /api/v1/payments/verify` — Requires auth, CSRF, origin, rate limit. Body: `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }`. Verifies signature + fetches Razorpay payment status. Returns `200` `{ payment, fulfilled }` (or `409 PAYMENT_NOT_CAPTURED` if authorized-only).
+- `GET /api/v1/payments/history` — Requires auth. Query: `page`, `limit`, `sortOrder`, optional `status`. Returns paginated user-owned `payments`.
+- `GET /api/v1/payments/:paymentId` — Requires auth + ownership. Returns `{ payment }`.
+
+### Public Webhook Endpoint
+- `POST /api/v1/payments/webhook` — Public endpoint mounted before `express.json()`, origin, and CSRF middleware using `express.raw({ type: "application/json", limit: "1mb" })`. Verifies `x-razorpay-signature` over raw bytes and deduplicates via `x-razorpay-event-id` (or SHA-256 payload hash).
+
+### Admin Payment Audit Endpoints (Admin + Verified MFA)
+- `GET /api/v1/admin/payments` — Filterable by `status` and `search` (`razorpayOrderId`, `razorpayPaymentId`, `internalOrderId`), paginated.
+- `GET /api/v1/admin/payments/:paymentId` — Returns `{ payment }`.
+- `GET /api/v1/admin/webhook-events` — Paginated `WebhookEventDto[]` log.

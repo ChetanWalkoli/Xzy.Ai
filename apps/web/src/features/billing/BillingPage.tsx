@@ -1,14 +1,38 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PaymentStatus } from "@xzy/shared-types";
 import { ApiClientError } from "../../lib/api-client";
+import { authApi } from "../auth/auth.api";
 import { billingApi } from "./billing.api";
+import { usePlanCheckout } from "./usePlanCheckout";
 import authStyles from "../auth/AuthLayout.module.scss";
 import styles from "./BillingPages.module.scss";
 
+function formatAmount(amountInPaise: number, currency: string): string {
+  const val = (amountInPaise / 100).toFixed(2);
+  return currency === "INR" ? `₹${val}` : `${currency} ${val}`;
+}
+
 export function BillingPage() {
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<PaymentStatus | "">("");
+
+  const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const currentQuery = useQuery({ queryKey: ["billing", "plan"], queryFn: billingApi.getCurrentPlan });
   const plansQuery = useQuery({ queryKey: ["plans", "public"], queryFn: billingApi.listPlans });
+  const paymentsQuery = useQuery({
+    queryKey: ["payments", "history", page, statusFilter],
+    queryFn: () =>
+      billingApi.listPaymentHistory({
+        page,
+        limit: 10,
+        status: statusFilter || undefined
+      })
+  });
+
+  const checkout = usePlanCheckout(meQuery.data?.user);
 
   const activateFreeMutation = useMutation({
     mutationFn: billingApi.activateFreePlan,
@@ -20,6 +44,8 @@ export function BillingPage() {
 
   const activePlan = currentQuery.data?.activePlan;
   const plan = currentQuery.data?.plan;
+  const paymentsConfigured = plansQuery.data?.paymentsConfigured ?? false;
+  const emailVerified = meQuery.data?.user.emailVerified ?? false;
 
   return (
     <div className={authStyles.page}>
@@ -49,8 +75,21 @@ export function BillingPage() {
       <main className={styles.container}>
         <div>
           <h1 className={styles.title}>Billing &amp; Plan</h1>
-          <p className={styles.subtitle}>View your current plan assignment and upgrade options.</p>
+          <p className={styles.subtitle}>
+            View your current plan assignment, upgrade options, and payment history.
+          </p>
         </div>
+
+        {checkout.message && (
+          <div
+            className={
+              checkout.phase === "failed" ? authStyles.alertError : authStyles.alertSuccess
+            }
+            role={checkout.phase === "failed" ? "alert" : "status"}
+          >
+            {checkout.message}
+          </div>
+        )}
 
         <section className={styles.panel}>
           <h2 className={authStyles.title} style={{ fontSize: "18px" }}>
@@ -104,10 +143,10 @@ export function BillingPage() {
 
         <section className={styles.panel}>
           <h2 className={authStyles.title} style={{ fontSize: "18px" }}>
-            Available Upgrades
+            Available 30-Day Prepaid Upgrades
           </h2>
           <p className={styles.subtitle} style={{ marginBottom: "16px" }}>
-            Paid 30-day Razorpay checkout will be enabled in Phase 5.
+            Prepaid plans grant 30-day access with no automatic recurring charges.
           </p>
           <div className={styles.planGrid}>
             {plansQuery.data?.plans
@@ -121,11 +160,117 @@ export function BillingPage() {
                       {p.credits.toLocaleString()} credits · {p.durationDays} days
                     </p>
                   </div>
-                  <button type="button" className={authStyles.secondaryButton} disabled>
-                    Upgrade (Phase 5)
-                  </button>
+                  {!paymentsConfigured ? (
+                    <button type="button" className={authStyles.secondaryButton} disabled>
+                      Payments unavailable
+                    </button>
+                  ) : !emailVerified ? (
+                    <Link
+                      to="/security"
+                      className={authStyles.secondaryButton}
+                      style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
+                    >
+                      Verify email first
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className={authStyles.button}
+                      disabled={checkout.isBusy}
+                      onClick={() => void checkout.startCheckout(p)}
+                    >
+                      {checkout.activePlanId === p.id && checkout.isBusy
+                        ? "Processing..."
+                        : `Buy ${p.name}`}
+                    </button>
+                  )}
                 </div>
               ))}
+          </div>
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.header} style={{ marginBottom: "16px" }}>
+            <h2 className={authStyles.title} style={{ fontSize: "18px", margin: 0 }}>
+              Payment History
+            </h2>
+            <select
+              aria-label="Filter payments by status"
+              className={authStyles.input}
+              style={{ width: "200px" }}
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter(e.target.value as PaymentStatus | "");
+              }}
+            >
+              <option value="">All statuses</option>
+              <option value="CAPTURED">Captured</option>
+              <option value="PENDING">Pending</option>
+              <option value="AUTHORIZED">Authorized</option>
+              <option value="FAILED">Failed</option>
+              <option value="REFUNDED">Refunded</option>
+              <option value="PARTIALLY_REFUNDED">Partially Refunded</option>
+            </select>
+          </div>
+
+          {paymentsQuery.isLoading ? (
+            <p className={styles.subtitle}>Loading payment history...</p>
+          ) : paymentsQuery.isError ? (
+            <div className={authStyles.alertError} role="alert">
+              Failed to load payment history.
+            </div>
+          ) : paymentsQuery.data?.payments.length === 0 ? (
+            <p className={styles.subtitle}>No payments recorded yet.</p>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Plan</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Order ID</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paymentsQuery.data?.payments.map((pay) => (
+                    <tr key={pay.id}>
+                      <td>{pay.planSnapshot.name}</td>
+                      <td className={authStyles.mono}>
+                        {formatAmount(pay.amountInPaise, pay.currency)}
+                      </td>
+                      <td>
+                        <span className={styles.planBadge}>{pay.status}</span>
+                      </td>
+                      <td className={authStyles.mono}>{pay.razorpayOrderId}</td>
+                      <td>{new Date(pay.createdAt).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className={styles.pagination}>
+            <button
+              type="button"
+              className={authStyles.secondaryButton}
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <span>Page {page}</span>
+            <button
+              type="button"
+              className={authStyles.secondaryButton}
+              disabled={(paymentsQuery.data?.payments.length ?? 0) < 10}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </button>
           </div>
         </section>
       </main>

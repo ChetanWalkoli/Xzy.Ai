@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiClientError } from "../../lib/api-client";
 import { authApi } from "../auth/auth.api";
 import { billingApi } from "./billing.api";
+import { usePlanCheckout } from "./usePlanCheckout";
 import authStyles from "../auth/AuthLayout.module.scss";
 import styles from "./BillingPages.module.scss";
 
@@ -23,6 +24,8 @@ export function PricingPage() {
     retry: false
   });
 
+  const checkout = usePlanCheckout(meQuery.data?.user);
+
   const activateFreeMutation = useMutation({
     mutationFn: billingApi.activateFreePlan,
     onSuccess: async () => {
@@ -32,6 +35,8 @@ export function PricingPage() {
   });
 
   const activeSlug = currentPlanQuery.data?.activePlan?.planSlug ?? null;
+  const paymentsConfigured = plansQuery.data?.paymentsConfigured ?? false;
+  const user = meQuery.data?.user;
 
   return (
     <div className={authStyles.page}>
@@ -43,7 +48,7 @@ export function PricingPage() {
           <Link to="/pricing" className={authStyles.navLink}>
             Pricing
           </Link>
-          {meQuery.data?.user ? (
+          {user ? (
             <>
               <Link to="/humanizer" className={authStyles.navLink}>
                 Humanizer
@@ -75,6 +80,17 @@ export function PricingPage() {
             </p>
           </div>
         </div>
+
+        {checkout.message && (
+          <div
+            className={
+              checkout.phase === "failed" ? authStyles.alertError : authStyles.alertSuccess
+            }
+            role={checkout.phase === "failed" ? "alert" : "status"}
+          >
+            {checkout.message}
+          </div>
+        )}
 
         {activateFreeMutation.isError && (
           <div className={authStyles.alertError} role="alert">
@@ -120,7 +136,7 @@ export function PricingPage() {
                 </div>
 
                 {plan.priceInPaise === 0 ? (
-                  meQuery.data?.user ? (
+                  user ? (
                     <button
                       type="button"
                       className={authStyles.button}
@@ -134,13 +150,44 @@ export function PricingPage() {
                           : "Activate Free Plan"}
                     </button>
                   ) : (
-                    <Link to="/register" className={authStyles.button} style={{ textAlign: "center", lineHeight: "40px", textDecoration: "none" }}>
+                    <Link
+                      to="/register"
+                      className={authStyles.button}
+                      style={{ textAlign: "center", lineHeight: "40px", textDecoration: "none" }}
+                    >
                       Get started free
                     </Link>
                   )
-                ) : (
+                ) : !user ? (
+                  <Link
+                    to="/login"
+                    className={authStyles.secondaryButton}
+                    style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
+                  >
+                    Sign in to purchase
+                  </Link>
+                ) : !paymentsConfigured ? (
                   <button type="button" className={authStyles.secondaryButton} disabled>
-                    Paid checkout available in Phase 5
+                    Payments unavailable
+                  </button>
+                ) : !user.emailVerified ? (
+                  <Link
+                    to="/security"
+                    className={authStyles.secondaryButton}
+                    style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
+                  >
+                    Verify email to purchase
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className={authStyles.button}
+                    disabled={checkout.isBusy}
+                    onClick={() => void checkout.startCheckout(plan)}
+                  >
+                    {checkout.activePlanId === plan.id && checkout.isBusy
+                      ? "Processing..."
+                      : `Purchase ${plan.name}`}
                   </button>
                 )}
               </article>

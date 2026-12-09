@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import {
   adminCreditAdjustSchema,
   createPlanSchema,
+  paymentIdParamSchema,
   planIdParamSchema,
   updatePlanSchema
 } from "@xzy/validation";
@@ -9,11 +10,13 @@ import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { validateBody, validateParams } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/errors.js";
 import type { CreditsController } from "../credits/credits.controller.js";
+import type { PaymentsController } from "../payments/payments.controller.js";
 import type { PlansController } from "../plans/plans.controller.js";
 
 export function createAdminRouter(
   plansController: PlansController,
-  creditsController: CreditsController
+  creditsController: CreditsController,
+  paymentsController?: PaymentsController
 ): Router {
   const router = Router();
 
@@ -42,6 +45,16 @@ export function createAdminRouter(
     validateBody(adminCreditAdjustSchema),
     asyncHandler(creditsController.adjustAdmin)
   );
+
+  if (paymentsController) {
+    router.get("/payments", asyncHandler(paymentsController.listAdmin));
+    router.get(
+      "/payments/:paymentId",
+      validateParams(paymentIdParamSchema),
+      asyncHandler(paymentsController.getAdminById)
+    );
+    router.get("/webhook-events", asyncHandler(paymentsController.listWebhookEventsAdmin));
+  }
 
   return router;
 }

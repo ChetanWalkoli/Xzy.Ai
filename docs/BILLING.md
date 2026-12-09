@@ -91,3 +91,31 @@ Both `POST /api/v1/payments/verify` (client callback) and `POST /api/v1/payments
 | **GST & Invoicing (`UNRES-002`)** | Are listed INR prices GST-inclusive (18% GST extracted) or GST-exclusive (+18% at checkout)? Do we issue Razorpay receipts or custom sequential GST invoices (with optional customer GSTIN)? |
 | **Credit Rollover (`UNRES-003`)** | Confirm that unused 30-day `planCredits` expire at period end (recommended) vs. rolling over |
 | **Refund Policy (`UNRES-004`)** | Define refund eligibility (e.g., within 7 days only if 0 plan credits consumed, or pro-rata) and whether refunds revoke remaining `planCredits` |
+
+
+---
+
+## Phase 5 — Razorpay Orders & Fulfillment Implementation
+
+### Checkout & Fulfillment Flow
+1. Authenticated, email-verified user calls `POST /api/v1/payments/orders` with `planId` and optional `Idempotency-Key`.
+2. Backend validates the active public paid plan, reads `priceInPaise` and `currency` from MongoDB `PlanModel`, creates a Razorpay Order server-side, and persists a `PaymentModel` record (`status: "PENDING"`) with an immutable `planSnapshot`.
+3. Frontend loads Razorpay Checkout (`https://checkout.razorpay.com/v1/checkout.js`) and opens Checkout using `razorpayKeyId` (never `KEY_SECRET`).
+4. On completion, frontend posts `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }` to `POST /api/v1/payments/verify`.
+5. Backend verifies HMAC-SHA256 signature (`orderId|paymentId`) in constant time, independently fetches payment status from Razorpay REST API (`GET /v1/payments/:id`), confirms `order_id`, `amount`, `currency`, and `status === "captured"`, and invokes `PaymentFulfillmentService.fulfillCapturedPayment()`.
+6. Razorpay Webhooks (`POST /api/v1/payments/webhook`) verify HMAC-SHA256 over the exact raw request body (`express.raw`), deduplicate via `WebhookEventModel` (`x-razorpay-event-id` or SHA-256 fallback), and invoke the same `PaymentFulfillmentService`.
+
+### Transactional Fulfillment (`PaymentFulfillmentService`)
+Inside a single MongoDB `rs0` transaction (`withMongoTransaction`):
+- Atomically transitions `PaymentModel` from `CREATED | PENDING | AUTHORIZED` to `CAPTURED`.
+- Calls `PlansService.activatePaidPlanFromPayment(..., session)`, which supersedes any active `UserPlan` (`status: "superseded"`), activates the new 30-day `UserPlan` (`source: "payment"`), and grants plan credits via `CreditsService.grantCredits(..., session)` with idempotency key `paid-plan-grant:<paymentId>`.
+- Appends an `AuditLog` (`payment.fulfilled`).
+
+### Refunds & Unresolved Policies
+- `refund.processed` / `refund.created` webhooks update `PaymentModel` (`PARTIALLY_REFUNDED` or `REFUNDED`), append `refundIds`, and update `refundedAmountInPaise` without deleting or mutating `CreditLedger` entries.
+- Automatic credit clawback on refund (`UNRES-004`), GST/invoice generation (`UNRES-001`), and active-plan overlap stacking vs. supersession remain isolated behind `PaymentFulfillmentService` / `PlansService` pending business/legal approval.
+
+### Local Razorpay Test Mode & Webhook Tunnel Setup
+1. Create a Razorpay Test Mode account and generate Test API Keys (`rzp_test_...` + secret) and a Webhook Secret.
+2. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in root `.env` (never prefix with `VITE_`).
+3. Expose local API (`http://localhost:4000`) with a tunnel (e.g., `ngrok http 4000`) and register `<tunnel-url>/api/v1/payments/webhook` in Razorpay Dashboard for `payment.captured`, `payment.failed`, and `refund.processed`.
