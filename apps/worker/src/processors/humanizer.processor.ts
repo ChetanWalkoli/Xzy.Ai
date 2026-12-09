@@ -121,7 +121,8 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
           style: activeJob.settings.style,
           strength: activeJob.settings.strength
         },
-        timeoutMs: deps.timeoutMs
+        timeoutMs: deps.timeoutMs,
+        correlationId: jobId
       });
 
       // Check cooperative cancellation before finalizing
@@ -193,6 +194,9 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
         userId,
         provider: aiResponse.provider,
         model: aiResponse.model,
+        inputTokens: aiResponse.inputTokens,
+        outputTokens: aiResponse.outputTokens,
+        revisionAttempted: Boolean(aiResponse.revisionAttempted),
         durationMs: aiResponse.durationMs,
         status: "COMPLETED"
       });
@@ -221,8 +225,12 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
           event: "job_retry_scheduled",
           jobId,
           userId,
+          provider: deps.aiProvider.getProviderName(),
+          model: deps.aiProvider.getModelName(),
           attempt: activeJob.attemptCount,
-          errorCode: normalized.code
+          errorCode: normalized.code,
+          httpStatus: normalized.httpStatus ?? null,
+          providerErrorCode: normalized.providerErrorCode ?? null
         });
 
         throw normalized;
@@ -256,8 +264,12 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
         event: "job_failed_refunded",
         jobId,
         userId,
+        provider: deps.aiProvider.getProviderName(),
+        model: deps.aiProvider.getModelName(),
         status: "FAILED",
-        errorCode: normalized.code
+        errorCode: normalized.code,
+        httpStatus: normalized.httpStatus ?? null,
+        providerErrorCode: normalized.providerErrorCode ?? null
       });
 
       return { status: "FAILED" };

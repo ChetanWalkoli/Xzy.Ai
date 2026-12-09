@@ -5,6 +5,8 @@ export interface HumanizeOptions {
   timeoutMs?: number;
   temperature?: number;
   maxOutputTokens?: number;
+  correlationId?: string;
+  enableQualityEval?: boolean;
 }
 
 export interface AIResponse {
@@ -14,6 +16,8 @@ export interface AIResponse {
   inputTokens: number;
   outputTokens: number;
   durationMs: number;
+  revisionAttempted?: boolean;
+  qualityIssues?: string[];
 }
 
 export interface AIProvider {
@@ -31,14 +35,28 @@ export type AIProviderErrorCode =
   | "AI_CONFIGURATION_ERROR"
   | "AI_CONTENT_BLOCKED";
 
+export interface AIProviderErrorDetails {
+  httpStatus?: number;
+  providerErrorCode?: string;
+}
+
 export class AIProviderError extends Error {
   readonly code: AIProviderErrorCode;
   readonly retryable: boolean;
+  readonly httpStatus?: number;
+  readonly providerErrorCode?: string;
 
-  constructor(code: AIProviderErrorCode, message: string, retryable: boolean) {
+  constructor(
+    code: AIProviderErrorCode,
+    message: string,
+    retryable: boolean,
+    details?: AIProviderErrorDetails
+  ) {
     super(message);
     this.name = "AIProviderError";
     this.code = code;
     this.retryable = retryable;
+    this.httpStatus = details?.httpStatus;
+    this.providerErrorCode = details?.providerErrorCode;
   }
 }

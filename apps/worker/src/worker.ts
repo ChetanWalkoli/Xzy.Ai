@@ -63,7 +63,8 @@ async function startWorker(): Promise<void> {
     const aiProvider: AIProvider = new GeminiProvider({
       apiKey: env.GEMINI_API_KEY,
       model: env.GEMINI_MODEL,
-      defaultTimeoutMs: env.HUMANIZATION_TIMEOUT_MS
+      defaultTimeoutMs: env.HUMANIZATION_TIMEOUT_MS,
+      qualityEvalEnabled: env.HUMANIZATION_QUALITY_EVAL_ENABLED
     });
 
     humanizerWorker = new Worker<HumanizationJobPayload>(

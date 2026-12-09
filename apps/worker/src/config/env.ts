@@ -22,11 +22,15 @@ const workerEnvSchema = z.object({
   SMTP_PASS: z.string().optional().default(""),
   SMTP_FROM: z.string().min(1).default("no-reply@xzy.ai"),
   GEMINI_API_KEY: z.string().optional().default(""),
-  GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
+  GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   HUMANIZATION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
   HUMANIZATION_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
   HUMANIZATION_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(5),
   HUMANIZATION_STALE_MS: z.coerce.number().int().min(10000).max(3600000).default(300000),
+  HUMANIZATION_QUALITY_EVAL_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   CREDIT_ROLLOVER_ENABLED: z
     .enum(["true", "false"])
     .default("false")
