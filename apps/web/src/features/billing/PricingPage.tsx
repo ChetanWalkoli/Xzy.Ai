@@ -45,6 +45,9 @@ export function PricingPage() {
           </Link>
           {meQuery.data?.user ? (
             <>
+              <Link to="/humanizer" className={authStyles.navLink}>
+                Humanizer
+              </Link>
               <Link to="/credits" className={authStyles.navLink}>
                 Credits
               </Link>

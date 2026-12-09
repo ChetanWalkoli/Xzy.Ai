@@ -229,36 +229,19 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
 - **Retention:** Capped per plan (`maxDocumentVersions`); hard-deleted when parent document or user account is deleted.
 
 ### 3.10 `humanizationJobs`
-- **Purpose:** State machine for every BullMQ humanization request, reservation tracking, and result delivery.
-- **Fields:**
-  - `_id`: `ObjectId` (PK)
-  - `userId`: `ObjectId` (ref `users`, required)
-  - `documentId`: `ObjectId | null` (ref `documents`)
-  - `idempotencyKey`: `string` (required)
-  - `status`: `"queued" | "processing" | "completed" | "failed" | "cancelled"` (required, default `"queued"`)
-  - `inputText`: `string` (required — scrubbed on account deletion)
-  - `outputText`: `string | null` (scrubbed on account deletion)
-  - `config`: `{ tone: string, writingLevel: string, rewriteIntensity: string, customInstructions?: string }` (required)
-  - `inputWordCount`: `number` (required, integer `>= 1`)
-  - `outputWordCount`: `number | null`
-  - `reservedCredits`: `number` (required, integer `>= 1`)
-  - `reservedFromPlan`: `number` (required, integer `>= 0`)
-  - `reservedFromPromo`: `number` (required, integer `>= 0`)
-  - `actualCredits`: `number | null`
-  - `provider`: `string | null`
-  - `model`: `string | null`
-  - `attempts`: `number` (default `0`)
-  - `errorCode`: `string | null`
-  - `errorMessage`: `string | null`
-  - `queuedAt`: `Date` (required)
-  - `startedAt`: `Date | null`
-  - `completedAt`: `Date | null`
-  - `createdAt`, `updatedAt`: `Date`
-- **Indexes & Constraints:**
-  - Unique: `{ userId: 1, idempotencyKey: 1 }`
-  - `{ userId: 1, createdAt: -1 }`
-  - `{ status: 1, queuedAt: 1 }` (used by Stale Reservation Sweeper)
-- **Retention:** `inputText` and `outputText` scrubbed to `null` on DPDP account deletion; non-PII metadata retained for operational metrics.
+- **Purpose:** State machine for every BullMQ humanization request, reservation tracking, and outbox/recovery coordination.
+- **Fields:** `userId`, `jobId` (unique string), `idempotencyKey`, `status` (`"PENDING" | "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED"`), `inputText`, `inputWordCount`, `creditsRequired`, `creditReservationId` (ref `creditReservations`), `settings` (`{ tone, style, strength }`), `provider`, `model`, `attemptCount`, `progress`, `cancelRequested`, `errorCode`, `errorMessage`, `startedAt`, `completedAt`, `failedAt`, `cancelledAt`, `expiresAt` (`null` by default).
+- **Indexes:** Unique `{ jobId: 1 }`; Unique `{ userId: 1, idempotencyKey: 1 }`; `{ userId: 1, createdAt: -1 }`; `{ userId: 1, status: 1, createdAt: -1 }`; `{ status: 1, createdAt: 1 }`; partial TTL `{ expiresAt: 1 }`.
+
+### 3.10b `humanizationResults`
+- **Purpose:** Persisted output text and token/duration metadata for completed humanization jobs.
+- **Fields:** `jobId` (unique string), `humanizationJobId` (ref `humanizationJobs`), `userId`, `humanizedText`, `outputWordCount`, `provider`, `model`, `inputTokens`, `outputTokens`, `processingDurationMs`, `createdAt`.
+- **Indexes:** Unique `{ jobId: 1 }`; `{ userId: 1, createdAt: -1 }`.
+
+### 3.10c `outboxEvents`
+- **Purpose:** Transactional outbox guaranteeing MongoDB -> BullMQ `humanizer-jobs` delivery even if Redis is transiently unavailable.
+- **Fields:** `eventType` (`"humanization.queued"`), `aggregateId` (`jobId`), `payload`, `status` (`"PENDING" | "PUBLISHED" | "FAILED"`), `attempts`, `lastError`, `publishedAt`, `nextAttemptAt`.
+- **Indexes:** Unique `{ eventType: 1, aggregateId: 1 }`; `{ status: 1, nextAttemptAt: 1 }`.
 
 ### 3.11 `aiConfigurations`
 - **Purpose:** Admin-configurable AI provider/model settings, token pricing, and validation thresholds.

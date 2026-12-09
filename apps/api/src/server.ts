@@ -1,5 +1,12 @@
 import { connectDatabase, disconnectDatabase, pingDatabase } from "@xzy/database";
-import { createEmailQueue, createRedisConnection, enqueueEmailJob, pingRedis } from "@xzy/queues";
+import {
+  createEmailQueue,
+  createHumanizationQueue,
+  createRedisConnection,
+  enqueueEmailJob,
+  enqueueHumanizationJob,
+  pingRedis
+} from "@xzy/queues";
 import { createApp } from "./app.js";
 import { loadApiEnv } from "./config/env.js";
 import { createRedisRateLimitStore } from "./middleware/rate-limit.js";
@@ -15,6 +22,7 @@ async function start(): Promise<void> {
   }
 
   const emailQueue = createEmailQueue(redis);
+  const humanizationQueue = createHumanizationQueue(redis);
 
   const app = createApp({
     environment: env.NODE_ENV,
@@ -37,6 +45,9 @@ async function start(): Promise<void> {
     enqueueEmail: async (payload) => {
       await enqueueEmailJob(emailQueue, payload);
     },
+    enqueueHumanization: async (payload) => {
+      await enqueueHumanizationJob(humanizationQueue, payload);
+    },
     healthDeps: {
       checkDb: pingDatabase,
       checkRedis: () => pingRedis(redis)
@@ -50,7 +61,12 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[api] received ${signal}, shutting down...`);
     server.close(async () => {
-      await Promise.allSettled([emailQueue.close(), disconnectDatabase(), redis.quit()]);
+      await Promise.allSettled([
+        emailQueue.close(),
+        humanizationQueue.close(),
+        disconnectDatabase(),
+        redis.quit()
+      ]);
       process.exit(0);
     });
   };

@@ -187,3 +187,43 @@ export type CreatePlanInput = z.infer<typeof createPlanSchema>;
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
 export type CreditHistoryQuery = z.infer<typeof creditHistoryQuerySchema>;
 export type AdminCreditAdjustInput = z.infer<typeof adminCreditAdjustSchema>;
+
+export const MAX_HUMANIZATION_INPUT_CHARS = 50_000;
+
+export function normalizeHumanizerInput(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+}
+
+export const humanizationSettingsSchema = z.object({
+  tone: z.enum(["natural", "professional", "casual", "academic"]).default("natural"),
+  style: z.enum(["balanced", "conversational", "concise"]).default("balanced"),
+  strength: z.enum(["light", "medium", "strong"]).default("medium")
+});
+
+export const submitHumanizationSchema = z.object({
+  text: z
+    .string()
+    .transform((val) => normalizeHumanizerInput(val))
+    .refine((val) => val.length > 0, "Text to humanize cannot be empty")
+    .refine(
+      (val) => val.length <= MAX_HUMANIZATION_INPUT_CHARS,
+      `Text exceeds maximum allowed length of ${MAX_HUMANIZATION_INPUT_CHARS} characters`
+    ),
+  settings: humanizationSettingsSchema.default({}),
+  idempotencyKey: z.string().trim().min(8).max(128).optional()
+});
+
+export const jobIdParamSchema = z.object({
+  jobId: z.string().trim().min(8).max(128)
+});
+
+export const humanizationHistoryQuerySchema = paginationQuerySchema.extend({
+  status: z
+    .enum(["PENDING", "QUEUED", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED"])
+    .optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional()
+});
+
+export type SubmitHumanizationInput = z.infer<typeof submitHumanizationSchema>;
+export type HumanizationHistoryQuery = z.infer<typeof humanizationHistoryQuerySchema>;

@@ -99,13 +99,14 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 | `GET` | `/usage/summary` | User | Query: `from?, to?` | `200 { totalJobs, completedJobs, creditsUsed, wordsProcessed }` *(Phase 4)* |
 | `GET` | `/usage/history` | User | Query: `page, limit` | `200 { jobs: [...] }` *(Phase 4)* |
 
-### 2.6 Humanization (`/humanizer`)
+### 2.6 Humanization (`/humanizations`)
 | Method | Path | Auth | Request / Validation | Response / Errors |
 |---|---|---|---|---|
-| `POST` | `/humanizer/jobs` | VerifiedUser | Header `Idempotency-Key`; Body `{ text, tone, writingLevel, rewriteIntensity, customInstructions?, documentId? }` (enforces plan `maxWordsPerJob` & `maxCustomInstructionChars`) | `202 { jobId, status: "queued", inputWordCount, reservedCredits }`. `402 INSUFFICIENT_CREDITS`, `403 EMAIL_NOT_VERIFIED`, `422 PLAN_LIMIT_EXCEEDED` |
-| `GET` | `/humanizer/jobs/:id` | User | Param `id` (ObjectId) | `200 { jobId, status, inputWordCount, outputWordCount?, outputText?, errorCode?, errorMessage?, createdAt, completedAt? }`. `404 NOT_FOUND` |
-| `POST` | `/humanizer/jobs/:id/cancel` | User | Param `id` | `200 { jobId, status: "cancelled" }` (only if `status === "queued"`; refunds credits). `409 JOB_ALREADY_PROCESSING` |
-| `POST` | `/humanizer/jobs/:id/retry` | User | Param `id`, Header `Idempotency-Key` | `202 { jobId, status: "queued" }` (creates new job from failed job params, reserves credits) |
+| `POST` | `/humanizations` | VerifiedUser | Header `Idempotency-Key` (optional); Body `{ text, settings: { tone, style, strength }, idempotencyKey? }` (enforces plan `wordLimit`) | `202 { job }` (reserves credits + writes `HumanizationJob` & `OutboxEvent` atomically, publishes to BullMQ). `402 INSUFFICIENT_CREDITS`, `403 EMAIL_NOT_VERIFIED`, `422 PLAN_WORD_LIMIT_EXCEEDED`, `429 RATE_LIMITED` |
+| `GET` | `/humanizations` | User | Query: `page, limit, sortOrder?, status?, from?, to?` | `200 { items: [...] }` + `meta.pagination` (previews only) |
+| `GET` | `/humanizations/:jobId` | User | Param `jobId` | `200 { job }` (omits `inputText`). `404 JOB_NOT_FOUND` |
+| `GET` | `/humanizations/:jobId/result` | User | Param `jobId` | `200 { result }` (completed jobs only). `409 JOB_NOT_COMPLETED`, `404 JOB_NOT_FOUND` |
+| `POST` | `/humanizations/:jobId/cancel` | User | Param `jobId` | `200 { job }` (`PENDING`/`QUEUED` refunded immediately; `PROCESSING` sets `cancelRequested`). `409 JOB_ALREADY_COMPLETED` / `409 JOB_CANNOT_BE_CANCELLED` |
 
 ### 2.7 Documents (`/documents`)
 | Method | Path | Auth | Request / Validation | Response / Errors |

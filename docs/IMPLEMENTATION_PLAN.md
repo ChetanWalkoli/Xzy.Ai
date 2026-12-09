@@ -71,14 +71,15 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 ---
 
 ## Phase 4 — AI Humanizer
-- **Objective:** Build the TipTap Humanizer workspace, BullMQ processing pipeline, Gemini adapter, and document saving.
+- **Objective:** Build the TipTap Humanizer workspace, BullMQ `humanizer-jobs` processing pipeline, `GeminiProvider` adapter, transactional outbox, and history UI.
+- **Status:** Completed in Phase 4.
 - **Dependencies:** Phase 2 (verified email gate), Phase 3 (credit reservation/finalization).
 - **Tasks:**
-  - Implement `HumanizationJobs`, `UsageRecords`, `AIConfigurations`, `PromptVersions`, `Documents`, `DocumentVersions` models + default seed config/prompt.
-  - Build `AIProvider`, `GeminiProvider`, `PromptRegistry`, and `OutputValidator` in `packages/ai`.
-  - Build `/api/v1/humanizer/jobs*` and `/api/v1/documents*` endpoints.
-  - Implement `humanizer.processor.ts` in `apps/worker` (retries, timeout, credit finalization/refund).
-  - Build Humanizer UI in `apps/web` (TipTap editor, config toolbar, TanStack Query polling, word-level diff view, save document).
+  - Implement `HumanizationJob`, `HumanizationResult`, and `OutboxEvent` models + indexes in `packages/database`.
+  - Build `AIProvider`, `GeminiProvider` (`@google/genai`), `buildHumanizationPrompt`, and `validateHumanizedOutput` in `packages/ai`.
+  - Build `/api/v1/humanizations*` endpoints with atomic credit reservation + outbox event creation.
+  - Implement `humanizer.processor.ts` & `recovery.processor.ts` in `apps/worker` (bounded retries, timeout, crash recovery, stale job refund, outbox relay).
+  - Build `/humanizer` (TipTap editor, settings, TanStack Query polling, copy/edit/compare/cancel) and `/humanizer/history` in `apps/web`.
 - **Tests:** Mocked `AIProvider` worker tests (valid output -> credit finalized; invalid/timeout -> bounded retry -> full credit refund), plan word-limit enforcement tests.
 - **Risks:** Prompt injection or malformed Gemini output -> mitigate with `<source_text>` delimiters and `OutputValidator`.
 - **DoD:** Verified users can humanize text, poll results, compare diffs, save documents, and receive automatic refunds on simulated AI failures.

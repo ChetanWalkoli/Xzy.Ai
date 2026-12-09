@@ -18,6 +18,11 @@ export interface EmailJobPayload {
   idempotencyKey: string;
 }
 
+export interface HumanizationJobPayload {
+  jobId: string;
+  userId: string;
+}
+
 export function createRedisConnection(redisUrl: string): Redis {
   return new Redis(redisUrl, {
     maxRetriesPerRequest: null,
@@ -59,6 +64,34 @@ export async function enqueueEmailJob(
 ): Promise<string | undefined> {
   const job = await queue.add(payload.type, payload, {
     jobId: payload.idempotencyKey
+  });
+  return job.id;
+}
+
+export function createHumanizationQueue(
+  connection: Redis,
+  maxRetries = 2
+): Queue<HumanizationJobPayload> {
+  return new Queue<HumanizationJobPayload>(QUEUE_NAMES.humanizerJobs, {
+    connection,
+    defaultJobOptions: {
+      attempts: maxRetries + 1,
+      backoff: {
+        type: "exponential",
+        delay: 3000
+      },
+      removeOnComplete: 1000,
+      removeOnFail: 2000
+    }
+  });
+}
+
+export async function enqueueHumanizationJob(
+  queue: Queue<HumanizationJobPayload>,
+  payload: HumanizationJobPayload
+): Promise<string | undefined> {
+  const job = await queue.add("humanize", payload, {
+    jobId: payload.jobId
   });
   return job.id;
 }

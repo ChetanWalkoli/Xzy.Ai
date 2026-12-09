@@ -8,6 +8,10 @@ export * from "./models/credit-wallet.model.js";
 export * from "./models/credit-ledger.model.js";
 export * from "./models/credit-reservation.model.js";
 export * from "./models/audit-log.model.js";
+export * from "./models/humanization-job.model.js";
+export * from "./models/humanization-result.model.js";
+export * from "./models/outbox-event.model.js";
+export * from "./services/credits.service.js";
 
 export async function connectDatabase(mongoUri: string): Promise<typeof mongoose> {
   if (mongoose.connection.readyState === 1) {

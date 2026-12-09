@@ -9,6 +9,9 @@ import type {
   CreditSummaryDto,
   CreditWalletDto,
   HealthStatusData,
+  HumanizationHistoryItemDto,
+  HumanizationJobDto,
+  HumanizationResultDto,
   PlanDto,
   SessionDto,
   UserPlanDto
@@ -52,6 +55,13 @@ export const API_ROUTES = {
     history: `${API_V1_PREFIX}/credits/history`,
     summary: `${API_V1_PREFIX}/credits/summary`
   },
+  humanizations: {
+    list: `${API_V1_PREFIX}/humanizations`,
+    create: `${API_V1_PREFIX}/humanizations`,
+    byId: (jobId: string) => `${API_V1_PREFIX}/humanizations/${jobId}`,
+    result: (jobId: string) => `${API_V1_PREFIX}/humanizations/${jobId}/result`,
+    cancel: (jobId: string) => `${API_V1_PREFIX}/humanizations/${jobId}/cancel`
+  },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
     plans: `${API_V1_PREFIX}/admin/plans`,
@@ -75,3 +85,7 @@ export type BillingPlanResponse = ApiSuccessResponse<{ activePlan: UserPlanDto |
 export type CreditWalletResponse = ApiSuccessResponse<{ wallet: CreditWalletDto }>;
 export type CreditHistoryResponse = ApiSuccessResponse<{ entries: CreditLedgerEntryDto[] }>;
 export type CreditSummaryResponse = ApiSuccessResponse<CreditSummaryDto>;
+export type SubmitHumanizationResponse = ApiSuccessResponse<{ job: HumanizationJobDto }>;
+export type HumanizationStatusResponse = ApiSuccessResponse<{ job: HumanizationJobDto }>;
+export type HumanizationResultResponse = ApiSuccessResponse<{ result: HumanizationResultDto }>;
+export type HumanizationHistoryResponse = ApiSuccessResponse<{ items: HumanizationHistoryItemDto[] }>;

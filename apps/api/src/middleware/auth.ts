@@ -47,8 +47,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     return;
   }
 
-  session.lastActiveAt = now;
-  await session.save();
+  await SessionModel.updateOne({ _id: session._id }, { $set: { lastActiveAt: now } });
 
   const mfaVerified = user.role === "admin" ? session.mfaVerifiedAt !== null && user.mfa.enabled : true;
 

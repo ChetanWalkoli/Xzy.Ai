@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@xzy/shared-types": "workspace:*",
+    "@xzy/validation": "workspace:*",
     "mongoose": "^8.12.1"
   },
   "devDependencies": {

@@ -4,7 +4,8 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import { API_ROUTES, API_V1_PREFIX } from "@xzy/api-contracts";
-import type { EmailJobPayload } from "@xzy/queues";
+import { CreditServiceError } from "@xzy/database";
+import type { EmailJobPayload, HumanizationJobPayload } from "@xzy/queues";
 import type { ApiErrorResponse, HealthStatusData } from "@xzy/shared-types";
 import { createCsrfMiddleware, createOriginValidationMiddleware } from "./middleware/csrf.js";
 import { type RateLimitStore } from "./middleware/rate-limit.js";
@@ -20,6 +21,9 @@ import { PlansService } from "./modules/plans/plans.service.js";
 import { PlansController } from "./modules/plans/plans.controller.js";
 import { createPlansRouter } from "./modules/plans/plans.routes.js";
 import { createBillingRouter } from "./modules/billing/billing.routes.js";
+import { HumanizationsService } from "./modules/humanizations/humanizations.service.js";
+import { HumanizationsController } from "./modules/humanizations/humanizations.controller.js";
+import { createHumanizationsRouter } from "./modules/humanizations/humanizations.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
 import { AppError } from "./utils/errors.js";
 
@@ -38,6 +42,7 @@ export interface CreateAppOptions {
   mfaEncryptionKey: string;
   rateLimitStore: RateLimitStore;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
+  enqueueHumanization?: (payload: HumanizationJobPayload) => Promise<void>;
   healthDeps: HealthDependencies;
   creditRolloverEnabled?: boolean;
 }
@@ -96,6 +101,12 @@ export function createApp(options: CreateAppOptions): Express {
   const plansService = new PlansService(creditsService);
   const creditsController = new CreditsController(creditsService);
   const plansController = new PlansController(plansService);
+  const humanizationsService = new HumanizationsService({
+    creditsService,
+    plansService,
+    enqueueHumanization: options.enqueueHumanization ?? (async () => {})
+  });
+  const humanizationsController = new HumanizationsController(humanizationsService);
 
   const authService = new AuthService({
     webBaseUrl: options.webBaseUrl,
@@ -124,6 +135,10 @@ export function createApp(options: CreateAppOptions): Express {
     createBillingRouter(plansController, options.rateLimitStore)
   );
   app.use(`${API_V1_PREFIX}/credits`, createCreditsRouter(creditsController));
+  app.use(
+    `${API_V1_PREFIX}/humanizations`,
+    createHumanizationsRouter(humanizationsController, options.rateLimitStore)
+  );
   app.use(`${API_V1_PREFIX}/admin`, createAdminRouter(plansController, creditsController));
 
   app.use((_req: Request, res: Response) => {
@@ -139,13 +154,14 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof AppError) {
+    if (err instanceof AppError || err instanceof CreditServiceError) {
+      const details = err instanceof AppError ? err.details : undefined;
       const payload: ApiErrorResponse = {
         success: false,
         error: {
           code: err.code,
           message: err.message,
-          ...(err.details ? { details: err.details } : {})
+          ...(details ? { details } : {})
         },
         meta: { requestId: String(res.locals.requestId) }
       };

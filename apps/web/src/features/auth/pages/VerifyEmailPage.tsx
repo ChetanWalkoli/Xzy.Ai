@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { verifyEmailSchema } from "@xzy/validation";
@@ -12,6 +12,7 @@ export function VerifyEmailPage() {
   const initialToken = searchParams.get("token") ?? "";
   const [token, setToken] = useState(initialToken);
   const [verified, setVerified] = useState(false);
+  const attemptedRef = useRef(false);
 
   const mutation = useMutation({
     mutationFn: authApi.verifyEmail,
@@ -19,7 +20,9 @@ export function VerifyEmailPage() {
   });
 
   useEffect(() => {
+    if (attemptedRef.current) return;
     if (initialToken && verifyEmailSchema.safeParse({ token: initialToken }).success) {
+      attemptedRef.current = true;
       mutation.mutate({ token: initialToken });
     }
   }, []);

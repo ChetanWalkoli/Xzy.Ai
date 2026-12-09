@@ -15,9 +15,15 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google/genai": "^0.14.0",
+    "@xzy/shared-types": "workspace:*",
+    "@xzy/validation": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^22.13.10",
     "@xzy/eslint-config": "workspace:*",
     "@xzy/tsconfig": "workspace:*",
     "eslint": "^9.22.0",

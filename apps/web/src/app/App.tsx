@@ -11,6 +11,8 @@ import { AdminMfaPage } from "../features/auth/pages/AdminMfaPage";
 import { PricingPage } from "../features/billing/PricingPage";
 import { CreditsPage } from "../features/billing/CreditsPage";
 import { BillingPage } from "../features/billing/BillingPage";
+import { HumanizerPage } from "../features/humanizer/HumanizerPage";
+import { HumanizationHistoryPage } from "../features/humanizer/HumanizationHistoryPage";
 
 const queryClient = new QueryClient();
 
@@ -26,6 +28,22 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/humanizer"
+            element={
+              <ProtectedRoute>
+                <HumanizerPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/humanizer/history"
+            element={
+              <ProtectedRoute>
+                <HumanizationHistoryPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/credits"
             element={

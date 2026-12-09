@@ -14,11 +14,25 @@ const workerEnvSchema = z.object({
     .transform((v) => v === "true"),
   SMTP_USER: z.string().optional().default(""),
   SMTP_PASS: z.string().optional().default(""),
-  SMTP_FROM: z.string().min(1).default("no-reply@xzy.ai")
+  SMTP_FROM: z.string().min(1).default("no-reply@xzy.ai"),
+  GEMINI_API_KEY: z.string().optional().default(""),
+  GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
+  HUMANIZATION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+  HUMANIZATION_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  HUMANIZATION_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(5),
+  HUMANIZATION_STALE_MS: z.coerce.number().int().min(10000).max(3600000).default(300000),
+  CREDIT_ROLLOVER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true")
 });
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export function loadWorkerEnv(raw: NodeJS.ProcessEnv = process.env): WorkerEnv {
-  return workerEnvSchema.parse(raw);
+  const parsed = workerEnvSchema.parse(raw);
+  if (parsed.NODE_ENV === "production" && !parsed.GEMINI_API_KEY.trim()) {
+    throw new Error("GEMINI_API_KEY is required in production");
+  }
+  return parsed;
 }

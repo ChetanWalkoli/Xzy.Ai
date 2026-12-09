@@ -9,15 +9,15 @@
 ## 1. End-to-End Humanization Lifecycle
 
 1. **Client Submission (`apps/web`):**
-   - TipTap editor holds rich-text content. Before submission, a deterministic extractor converts TipTap JSON/HTML into normalized plain text preserving `\n\n` paragraph boundaries (lists/headings flattened cleanly with spacing).
-   - User selects **Tone** (`professional`, `conversational`, `academic`, `casual`, `custom`), **Writing Level** (`simple`, `intermediate`, `advanced`, `default`), **Rewrite Intensity** (`quality`, `balanced`, `strong`), and optional **Custom Instructions**.
-2. **API Intake (`POST /api/v1/humanizer/jobs`):**
-   - Validates auth, `emailVerifiedAt != null`, Zod schema, and `Idempotency-Key`.
-   - Computes authoritative `inputWordCount` on the backend (whitespace-delimited token count after trimming).
-   - Enforces `User.activePlan` limits (`maxWordsPerJob`, `maxCustomInstructionChars`).
-   - Computes `estimatedCredits = Math.ceil(inputWordCount / 100)`.
-   - Executes MongoDB transaction: reserves credits + creates `HumanizationJob` (`status: "queued"`).
-   - Enqueues `{ jobId }` to BullMQ `humanizer-jobs` queue; returns `202 Accepted`.
+   - TipTap editor (`StarterKit` + `Placeholder`) holds rich-text content and extracts normalized plain text preserving `\n\n` paragraph boundaries (`editor.getText({ blockSeparator: "\n\n" })`).
+   - User selects **Tone** (`natural`, `professional`, `casual`, `academic`), **Style** (`balanced`, `conversational`, `concise`), and **Strength** (`light`, `medium`, `strong`).
+2. **API Intake (`POST /api/v1/humanizations`):**
+   - Validates auth, `emailVerifiedAt != null`, Zod schema (`MAX_HUMANIZATION_INPUT_CHARS = 50,000`), and `Idempotency-Key`.
+   - Computes authoritative `inputWordCount` on the backend (`countWords(text)`).
+   - Enforces active plan `wordLimit`.
+   - Computes `creditsRequired = Math.ceil(inputWordCount / 100)`.
+   - Executes MongoDB `rs0` transaction: reserves credits + creates `HumanizationJob` (`PENDING`) + creates `OutboxEvent` (`PENDING`).
+   - Publishes `{ jobId, userId }` to BullMQ `humanizer-jobs` queue (`QUEUED`), with `relayPendingOutboxEvents` in `apps/worker` recovering any deferred publishes; returns `202 Accepted`.
 3. **Worker Execution (`apps/worker`):**
    - Atomically transitions `HumanizationJob` from `"queued"` -> `"processing"` (prevents duplicate execution if redelivered).
    - Loads active `AIConfigurations` and `PromptVersions`.

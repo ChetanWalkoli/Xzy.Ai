@@ -181,3 +181,64 @@ export interface CreditSummaryDto {
   activePlan: UserPlanDto | null;
   activeReservationsCount: number;
 }
+
+export type HumanizationTone = "natural" | "professional" | "casual" | "academic";
+export type HumanizationStyle = "balanced" | "conversational" | "concise";
+export type HumanizationStrength = "light" | "medium" | "strong";
+
+export interface HumanizationSettings {
+  tone: HumanizationTone;
+  style: HumanizationStyle;
+  strength: HumanizationStrength;
+}
+
+export type HumanizationJobStatus =
+  | "PENDING"
+  | "QUEUED"
+  | "PROCESSING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export interface HumanizationJobDto {
+  jobId: string;
+  status: HumanizationJobStatus;
+  progress: number;
+  inputWordCount: number;
+  creditsRequired: number;
+  settings: HumanizationSettings;
+  provider: string | null;
+  model: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  failedAt: string | null;
+  cancelledAt: string | null;
+}
+
+export interface HumanizationResultDto {
+  jobId: string;
+  originalText: string;
+  humanizedText: string;
+  inputWordCount: number;
+  outputWordCount: number;
+  provider: string;
+  model: string;
+  processingDurationMs: number;
+  createdAt: string;
+}
+
+export interface HumanizationHistoryItemDto {
+  jobId: string;
+  status: HumanizationJobStatus;
+  inputWordCount: number;
+  creditsRequired: number;
+  settings: HumanizationSettings;
+  originalPreview: string;
+  outputPreview: string | null;
+  processingDurationMs: number | null;
+  createdAt: string;
+  completedAt: string | null;
+}

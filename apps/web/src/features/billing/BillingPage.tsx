@@ -28,6 +28,9 @@ export function BillingPage() {
           xzy.ai
         </Link>
         <nav className={authStyles.navLinks}>
+          <Link to="/humanizer" className={authStyles.navLink}>
+            Humanizer
+          </Link>
           <Link to="/pricing" className={authStyles.navLink}>
             Pricing
           </Link>

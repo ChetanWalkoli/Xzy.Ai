@@ -86,6 +86,12 @@ export function SecurityPage() {
           xzy.ai
         </Link>
         <nav className={styles.navLinks}>
+          <Link to="/humanizer" className={styles.navLink}>
+            Humanizer
+          </Link>
+          <Link to="/humanizer/history" className={styles.navLink}>
+            History
+          </Link>
           <Link to="/pricing" className={styles.navLink}>
             Pricing
           </Link>
