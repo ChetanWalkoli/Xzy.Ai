@@ -2,6 +2,12 @@ import mongoose, { type ClientSession } from "mongoose";
 
 export * from "./models/user.model.js";
 export * from "./models/session.model.js";
+export * from "./models/plan.model.js";
+export * from "./models/user-plan.model.js";
+export * from "./models/credit-wallet.model.js";
+export * from "./models/credit-ledger.model.js";
+export * from "./models/credit-reservation.model.js";
+export * from "./models/audit-log.model.js";
 
 export async function connectDatabase(mongoUri: string): Promise<typeof mongoose> {
   if (mongoose.connection.readyState === 1) {

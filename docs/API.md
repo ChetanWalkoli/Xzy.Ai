@@ -82,19 +82,22 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 | `PATCH` | `/users/me` | User | `{ name? }` | `200 { user }` |
 | `PATCH` | `/users/me/password` | User | `{ currentPassword, newPassword, confirmPassword }` | `200` (revokes other sessions). `401 INVALID_CREDENTIALS` |
 
-### 2.4 Plans (`/plans`)
+### 2.4 Plans & Billing (`/plans`, `/billing`)
 | Method | Path | Auth | Request / Validation | Response / Errors |
 |---|---|---|---|---|
-| `GET` | `/plans` | Public | — | `200 { plans: [...] }` (active plans sorted by `sortOrder`) |
-| `GET` | `/plans/current` | User | — | `200 { activePlan, limits }` |
+| `GET` | `/plans` | Public | — | `200 { plans: [...] }` (active public plans sorted by `sortOrder`) |
+| `GET` | `/plans/:slug` | Public | Param `slug` | `200 { plan }`. `404 PLAN_NOT_FOUND` |
+| `GET` | `/billing/plan` | User | — | `200 { activePlan, plan }` |
+| `POST` | `/billing/activate-free-plan` | User | Empty (rate-limited, anti-farming enforced) | `200 { activePlan }`. `409 PLAN_ALREADY_ACTIVE` / `409 FREE_PLAN_ALREADY_USED` |
 
 ### 2.5 Credits & Usage (`/credits`, `/usage`)
 | Method | Path | Auth | Request / Validation | Response / Errors |
 |---|---|---|---|---|
-| `GET` | `/credits/wallet` | User | — | `200 { availableCredits, reservedCredits, planCredits, planCreditsExpiresAt, promoCredits }` |
-| `GET` | `/credits/transactions` | User | Query: `page, limit, type?` | `200 { transactions: [...] }` |
-| `GET` | `/usage/summary` | User | Query: `from?, to?` | `200 { totalJobs, completedJobs, creditsUsed, wordsProcessed }` |
-| `GET` | `/usage/history` | User | Query: `page, limit` | `200 { jobs: [...] }` |
+| `GET` | `/credits/wallet` | User | — | `200 { wallet: { availableCredits, reservedCredits, planCredits, planCreditsExpiresAt, promoCredits, lifetimeEarned, lifetimeConsumed } }` |
+| `GET` | `/credits/history` | User | Query: `page, limit, sortOrder?, type?` | `200 { entries: [...] }` + `meta.pagination` |
+| `GET` | `/credits/summary` | User | — | `200 { wallet, activePlan, activeReservationsCount }` |
+| `GET` | `/usage/summary` | User | Query: `from?, to?` | `200 { totalJobs, completedJobs, creditsUsed, wordsProcessed }` *(Phase 4)* |
+| `GET` | `/usage/history` | User | Query: `page, limit` | `200 { jobs: [...] }` *(Phase 4)* |
 
 ### 2.6 Humanization (`/humanizer`)
 | Method | Path | Auth | Request / Validation | Response / Errors |
@@ -156,8 +159,8 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 | `PATCH` | `/admin/users/:id/status` | Suspend or reactivate user (`{ status, reason }`, writes `AuditLog`, revokes sessions if suspended) |
 | `GET` | `/admin/plans` | List all plans (including inactive) |
 | `POST` | `/admin/plans` | Create plan (writes `AuditLog`) |
-| `PATCH` | `/admin/plans/:id` | Update plan price/credits/limits/active flag (writes `AuditLog`) |
-| `POST` | `/admin/credits/adjust` | Grant promo credits or reverse transaction (`{ userId, amount, type, reason }`, writes `AuditLog`) |
+| `PATCH` | `/admin/plans/:planId` | Update plan price/credits/limits/active flag (writes `AuditLog`) |
+| `POST` | `/admin/credits/adjust` | Audited admin credit adjustment (`{ userId, amount, bucket, reason, idempotencyKey }`, writes `AuditLog`) |
 | `GET` | `/admin/payments` | Filter all payments (`status`, `from`, `to`, `page`, `limit`) |
 | `POST` | `/admin/payments/:id/refund` | Trigger/record Razorpay refund (`{ amountInPaise?, reason }`, writes `AuditLog`) |
 | `GET` | `/admin/webhook-events` | Inspect Razorpay webhook delivery & failures |

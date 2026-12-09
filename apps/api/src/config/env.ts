@@ -21,7 +21,11 @@ const apiEnvSchema = z.object({
   MFA_ENCRYPTION_KEY: z
     .string()
     .regex(/^[a-fA-F0-9]{64}$/, "MFA_ENCRYPTION_KEY must be 64 hex chars (32 bytes)")
-    .default("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    .default("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+  CREDIT_ROLLOVER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true")
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

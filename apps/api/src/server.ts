@@ -32,6 +32,7 @@ async function start(): Promise<void> {
       parallelism: env.ARGON2_PARALLELISM
     },
     mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
+    creditRolloverEnabled: env.CREDIT_ROLLOVER_ENABLED,
     rateLimitStore: createRedisRateLimitStore(redis),
     enqueueEmail: async (payload) => {
       await enqueueEmailJob(emailQueue, payload);

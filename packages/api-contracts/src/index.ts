@@ -5,8 +5,13 @@ import type {
   AuthLoginResult,
   AuthMeResult,
   AuthUserDto,
+  CreditLedgerEntryDto,
+  CreditSummaryDto,
+  CreditWalletDto,
   HealthStatusData,
-  SessionDto
+  PlanDto,
+  SessionDto,
+  UserPlanDto
 } from "@xzy/shared-types";
 
 export const API_V1_PREFIX = "/api/v1";
@@ -34,8 +39,24 @@ export const API_ROUTES = {
   users: {
     me: `${API_V1_PREFIX}/users/me`
   },
+  plans: {
+    list: `${API_V1_PREFIX}/plans`,
+    bySlug: (slug: string) => `${API_V1_PREFIX}/plans/${slug}`
+  },
+  billing: {
+    plan: `${API_V1_PREFIX}/billing/plan`,
+    activateFreePlan: `${API_V1_PREFIX}/billing/activate-free-plan`
+  },
+  credits: {
+    wallet: `${API_V1_PREFIX}/credits/wallet`,
+    history: `${API_V1_PREFIX}/credits/history`,
+    summary: `${API_V1_PREFIX}/credits/summary`
+  },
   admin: {
-    ping: `${API_V1_PREFIX}/admin/ping`
+    ping: `${API_V1_PREFIX}/admin/ping`,
+    plans: `${API_V1_PREFIX}/admin/plans`,
+    planById: (planId: string) => `${API_V1_PREFIX}/admin/plans/${planId}`,
+    creditsAdjust: `${API_V1_PREFIX}/admin/credits/adjust`
   }
 } as const;
 
@@ -47,3 +68,10 @@ export type SessionsListResponse = ApiSuccessResponse<{ sessions: SessionDto[] }
 export type MfaEnrollResponse = ApiSuccessResponse<AdminMfaEnrollResult>;
 export type MfaVerifyEnrollmentResponse = ApiSuccessResponse<AdminMfaVerifyEnrollmentResult>;
 export type MfaVerifyResponse = ApiSuccessResponse<{ user: AuthUserDto }>;
+
+export type PlansListResponse = ApiSuccessResponse<{ plans: PlanDto[] }>;
+export type PlanDetailResponse = ApiSuccessResponse<{ plan: PlanDto }>;
+export type BillingPlanResponse = ApiSuccessResponse<{ activePlan: UserPlanDto | null; plan: PlanDto | null }>;
+export type CreditWalletResponse = ApiSuccessResponse<{ wallet: CreditWalletDto }>;
+export type CreditHistoryResponse = ApiSuccessResponse<{ entries: CreditLedgerEntryDto[] }>;
+export type CreditSummaryResponse = ApiSuccessResponse<CreditSummaryDto>;

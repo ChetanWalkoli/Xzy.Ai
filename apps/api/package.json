@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "bootstrap:admin": "tsx src/scripts/bootstrap-admin.ts",
+    "seed:plans": "tsx src/scripts/seed-plans.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",

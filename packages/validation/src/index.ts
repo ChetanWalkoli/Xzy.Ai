@@ -14,6 +14,17 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+export function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+export function calculateCreditsFromWords(wordCount: number, multiplier = 1): number {
+  if (wordCount <= 0) return 0;
+  return Math.ceil(wordCount / 100) * multiplier;
+}
+
 export const emailSchema = z
   .string()
   .trim()
@@ -100,6 +111,69 @@ export const updateProfileSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(100, "Name is too long")
 });
 
+export const planSlugParamSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, "Invalid plan slug")
+});
+
+export const planIdParamSchema = z.object({
+  planId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid plan ID")
+});
+
+export const createPlanSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, "Slug must contain lowercase letters, numbers, or hyphens"),
+  description: z.string().trim().min(4).max(500),
+  priceInPaise: z.number().int().min(0),
+  currency: z.string().trim().length(3).default("INR"),
+  billingInterval: z.enum(["none", "one_time_30d", "monthly"]).default("one_time_30d"),
+  durationDays: z.number().int().min(0).max(365),
+  credits: z.number().int().min(0).max(1_000_000),
+  wordLimit: z.number().int().min(50).max(50_000),
+  maxCustomInstructionChars: z.number().int().min(0).max(5_000).default(150),
+  maxDocumentVersions: z.number().int().min(1).max(100).default(5),
+  features: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+  isActive: z.boolean().default(true),
+  isPublic: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(1000).default(0)
+});
+
+export const updatePlanSchema = createPlanSchema.partial().omit({ slug: true });
+
+export const creditHistoryQuerySchema = paginationQuerySchema.extend({
+  type: z
+    .enum([
+      "PLAN_GRANT",
+      "PROMOTIONAL_GRANT",
+      "RESERVATION",
+      "CONSUMPTION",
+      "REFUND",
+      "EXPIRATION",
+      "ADMIN_ADJUSTMENT"
+    ])
+    .optional()
+});
+
+export const adminCreditAdjustSchema = z.object({
+  userId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid user ID"),
+  amount: z
+    .number()
+    .int()
+    .refine((n) => n !== 0, "Adjustment amount cannot be zero"),
+  bucket: z.enum(["plan", "promo"]).default("promo"),
+  reason: z.string().trim().min(4, "Reason is required").max(300),
+  idempotencyKey: z.string().min(8).max(128)
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
@@ -109,3 +183,7 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type MfaCodeInput = z.infer<typeof mfaCodeSchema>;
 export type MfaRecoveryInput = z.infer<typeof mfaRecoverySchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type CreatePlanInput = z.infer<typeof createPlanSchema>;
+export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
+export type CreditHistoryQuery = z.infer<typeof creditHistoryQuerySchema>;
+export type AdminCreditAdjustInput = z.infer<typeof adminCreditAdjustSchema>;

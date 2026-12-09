@@ -8,6 +8,9 @@ import { ForgotPasswordPage } from "../features/auth/pages/ForgotPasswordPage";
 import { ResetPasswordPage } from "../features/auth/pages/ResetPasswordPage";
 import { SecurityPage } from "../features/auth/pages/SecurityPage";
 import { AdminMfaPage } from "../features/auth/pages/AdminMfaPage";
+import { PricingPage } from "../features/billing/PricingPage";
+import { CreditsPage } from "../features/billing/CreditsPage";
+import { BillingPage } from "../features/billing/BillingPage";
 
 const queryClient = new QueryClient();
 
@@ -16,12 +19,29 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/" element={<Navigate to="/pricing" replace />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/credits"
+            element={
+              <ProtectedRoute>
+                <CreditsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/billing"
+            element={
+              <ProtectedRoute>
+                <BillingPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/security"
             element={

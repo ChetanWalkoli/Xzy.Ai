@@ -49,6 +49,7 @@ export interface AuthServiceDeps {
   argon2: Argon2Options;
   mfaEncryptionKey: string;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
+  onUserRegistered?: (userId: Types.ObjectId) => Promise<void>;
 }
 
 export interface RequestMeta {
@@ -158,6 +159,10 @@ export class AuthService {
       actionUrl: verifyUrl,
       idempotencyKey: `verify-${user._id.toString()}-${tokenHash.slice(0, 16)}`
     });
+
+    if (this.deps.onUserRegistered) {
+      await this.deps.onUserRegistered(user._id);
+    }
 
     return { user: toAuthUserDto(user) };
   }

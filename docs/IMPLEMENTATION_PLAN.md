@@ -56,14 +56,14 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 ---
 
 ## Phase 3 — Plans and Credit Engine
-- **Objective:** Build the authoritative plan catalog, credit wallet, append-only ledger, and atomic reservation/refund primitives **before** the Humanizer.
+- **Objective:** Build the authoritative plan catalog, `UserPlan` assignments, `CreditWallet`, append-only `CreditLedger`, `CreditReservation` lifecycle, and audited admin adjustments **before** the Humanizer.
+- **Status:** Completed in Phase 3.
 - **Dependencies:** Phase 2.
 - **Tasks:**
-  - Implement `Plans`, `CreditWallets`, `CreditTransactions` models and seed `free`, `pro`, `business` plans.
-  - Hook registration to initialize Free plan + 100 `free_grant` credits atomically.
-  - Implement `CreditService` with `rs0` ACID transactions: `reserveCredits()` (expiring `planCredits` first), `finalizeReservedCredits()`, `refundReservedCredits()`, and `calculateCreditsFromWords()`.
-  - Implement `/api/v1/plans*`, `/api/v1/credits/*`, `/api/v1/usage/*`.
-  - Add worker maintenance sweeper for expired plan credits and stale reservations.
+  - Implement `Plan`, `UserPlan`, `CreditWallet`, `CreditLedger`, `CreditReservation`, `AuditLog` models and `seed-plans.ts` (`free`, `pro`, `business`).
+  - Hook registration to initialize Free plan + 100 `PLAN_GRANT` credits atomically (with anti-farming enforcement).
+  - Implement `CreditsService` & `PlansService` with `rs0` ACID transactions (`reserveCredits`, `finalizeReservation`, `refundReservation`, `expireReservation`, `adjustCreditsAdmin`).
+  - Implement `/api/v1/plans*`, `/api/v1/billing/*`, `/api/v1/credits/*`, `/api/v1/admin/plans*`, `/api/v1/admin/credits/adjust`, and frontend `/pricing`, `/credits`, `/billing`.
 - **Tests:** Concurrency integration test (`Promise.all` burst reservations proving `availableCredits >= 0`), idempotency key duplicate test, expiring-first deduction test.
 - **Risks:** Race conditions on concurrent deductions -> mitigate with MongoDB `rs0` transactions + atomic `$gte` preconditions.
 - **DoD:** Credit engine passes concurrency, idempotency, and refund tests.

@@ -87,3 +87,97 @@ export interface AdminMfaEnrollResult {
 export interface AdminMfaVerifyEnrollmentResult {
   recoveryCodes: string[];
 }
+
+export type PlanBillingInterval = "none" | "one_time_30d" | "monthly";
+export type UserPlanStatus = "active" | "expired" | "superseded" | "cancelled";
+export type UserPlanSource = "registration" | "free_activation" | "payment" | "admin";
+
+export type CreditTransactionType =
+  | "PLAN_GRANT"
+  | "PROMOTIONAL_GRANT"
+  | "RESERVATION"
+  | "CONSUMPTION"
+  | "REFUND"
+  | "EXPIRATION"
+  | "ADMIN_ADJUSTMENT";
+
+export type CreditBucket = "plan" | "promo" | "mixed";
+
+export type CreditReservationStatus = "RESERVED" | "FINALIZED" | "REFUNDED" | "EXPIRED";
+
+export interface PlanDto {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  priceInPaise: number;
+  currency: string;
+  billingInterval: PlanBillingInterval;
+  durationDays: number;
+  credits: number;
+  wordLimit: number;
+  maxCustomInstructionChars: number;
+  maxDocumentVersions: number;
+  features: string[];
+  isActive: boolean;
+  isPublic: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserPlanDto {
+  id: string;
+  userId: string;
+  planId: string;
+  planSlug: string;
+  planName: string;
+  status: UserPlanStatus;
+  startsAt: string;
+  expiresAt: string | null;
+  activatedAt: string;
+  source: UserPlanSource;
+}
+
+export interface CreditWalletDto {
+  id: string;
+  userId: string;
+  availableCredits: number;
+  reservedCredits: number;
+  planCredits: number;
+  planCreditsExpiresAt: string | null;
+  promoCredits: number;
+  lifetimeEarned: number;
+  lifetimeConsumed: number;
+  updatedAt: string;
+}
+
+export interface CreditLedgerEntryDto {
+  id: string;
+  type: CreditTransactionType;
+  bucket: CreditBucket;
+  amount: number;
+  balanceAfter: number;
+  referenceType: string;
+  referenceId: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface CreditReservationDto {
+  id: string;
+  userId: string;
+  amount: number;
+  status: CreditReservationStatus;
+  referenceType: string;
+  referenceId: string;
+  reservedAt: string;
+  finalizedAt: string | null;
+  expiresAt: string;
+}
+
+export interface CreditSummaryDto {
+  wallet: CreditWalletDto;
+  activePlan: UserPlanDto | null;
+  activeReservationsCount: number;
+}

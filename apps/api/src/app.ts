@@ -13,6 +13,13 @@ import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { createUsersRouter } from "./modules/users/users.routes.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
+import { CreditsService } from "./modules/credits/credits.service.js";
+import { CreditsController } from "./modules/credits/credits.controller.js";
+import { createCreditsRouter } from "./modules/credits/credits.routes.js";
+import { PlansService } from "./modules/plans/plans.service.js";
+import { PlansController } from "./modules/plans/plans.controller.js";
+import { createPlansRouter } from "./modules/plans/plans.routes.js";
+import { createBillingRouter } from "./modules/billing/billing.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
 import { AppError } from "./utils/errors.js";
 
@@ -32,6 +39,7 @@ export interface CreateAppOptions {
   rateLimitStore: RateLimitStore;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   healthDeps: HealthDependencies;
+  creditRolloverEnabled?: boolean;
 }
 
 export function createApp(options: CreateAppOptions): Express {
@@ -82,18 +90,41 @@ export function createApp(options: CreateAppOptions): Express {
     });
   });
 
+  const creditsService = new CreditsService({
+    creditRolloverEnabled: options.creditRolloverEnabled ?? false
+  });
+  const plansService = new PlansService(creditsService);
+  const creditsController = new CreditsController(creditsService);
+  const plansController = new PlansController(plansService);
+
   const authService = new AuthService({
     webBaseUrl: options.webBaseUrl,
     sessionTtlHours: options.sessionTtlHours,
     argon2: options.argon2,
     mfaEncryptionKey: options.mfaEncryptionKey,
-    enqueueEmail: options.enqueueEmail
+    enqueueEmail: options.enqueueEmail,
+    onUserRegistered: async (userId) => {
+      try {
+        await plansService.activateFreePlan(userId, "registration");
+      } catch (err) {
+        if (err instanceof AppError && err.code === "FREE_PLAN_UNAVAILABLE") {
+          return;
+        }
+        throw err;
+      }
+    }
   });
   const authController = new AuthController(authService, options.cookieConfig);
 
   app.use(`${API_V1_PREFIX}/auth`, createAuthRouter(authController, options.rateLimitStore));
   app.use(`${API_V1_PREFIX}/users`, createUsersRouter());
-  app.use(`${API_V1_PREFIX}/admin`, createAdminRouter());
+  app.use(`${API_V1_PREFIX}/plans`, createPlansRouter(plansController));
+  app.use(
+    `${API_V1_PREFIX}/billing`,
+    createBillingRouter(plansController, options.rateLimitStore)
+  );
+  app.use(`${API_V1_PREFIX}/credits`, createCreditsRouter(creditsController));
+  app.use(`${API_V1_PREFIX}/admin`, createAdminRouter(plansController, creditsController));
 
   app.use((_req: Request, res: Response) => {
     const payload: ApiErrorResponse = {

@@ -86,6 +86,15 @@ export function SecurityPage() {
           xzy.ai
         </Link>
         <nav className={styles.navLinks}>
+          <Link to="/pricing" className={styles.navLink}>
+            Pricing
+          </Link>
+          <Link to="/credits" className={styles.navLink}>
+            Credits
+          </Link>
+          <Link to="/billing" className={styles.navLink}>
+            Billing
+          </Link>
           {user?.role === "admin" && (
             <Link to="/admin/mfa" className={styles.navLink}>
               Admin MFA

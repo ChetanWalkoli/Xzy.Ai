@@ -96,25 +96,13 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
 - **Retention:** Auto-deleted at `expiresAt`; immediately marked `revokedAt` on logout/password reset/account deletion.
 
 ### 3.3 `plans`
-- **Purpose:** Configurable catalog of subscription tiers (Free, Pro, Business) for 30-day prepaid passes.
-- **Fields:**
-  - `_id`: `ObjectId` (PK)
-  - `code`: `"free" | "pro" | "business"` (required)
-  - `name`: `string` (required)
-  - `description`: `string` (required)
-  - `priceInPaise`: `number` (required, integer `>= 0`; e.g., `0` for free; placeholders for paid)
-  - `currency`: `"INR"` (required, default `"INR"`)
-  - `durationDays`: `number` (required, default `30` for paid, `0`/rolling for free)
-  - `monthlyCredits`: `number` (required, integer `>= 0`)
-  - `limits`: `{ maxWordsPerJob: number, maxCustomInstructionChars: number, maxDocumentVersions: number }` (required)
-  - `features`: `string[]` (display bullets)
-  - `isActive`: `boolean` (required, default `true`)
-  - `sortOrder`: `number` (default `0`)
-  - `createdAt`, `updatedAt`: `Date`
-- **Indexes & Constraints:**
-  - Unique: `{ code: 1 }`
-  - `{ isActive: 1, sortOrder: 1 }`
-- **Retention:** Never hard-deleted if referenced by historical `Payments`; deactivate via `isActive: false`.
+- **Purpose:** Configurable catalog of subscription tiers (Free, Pro, Business).
+- **Fields:** `name`, `slug` (unique), `description`, `priceInPaise` (integer `>= 0`), `currency` (`"INR"`), `billingInterval` (`"none" | "one_time_30d" | "monthly"`), `durationDays`, `credits`, `wordLimit`, `maxCustomInstructionChars`, `maxDocumentVersions`, `features`, `isActive`, `isPublic`, `sortOrder`, `createdAt`, `updatedAt`.
+- **Indexes:** Unique `{ slug: 1 }`; `{ isActive: 1, isPublic: 1, sortOrder: 1 }`.
+
+### 3.3b `userPlans`
+- **Purpose:** Tracks each user's active and historical plan assignments (`userId`, `planId`, `planSlug`, `planName`, `status`: `"active" | "expired" | "superseded" | "cancelled"`, `startsAt`, `expiresAt`, `activatedAt`, `source`, `metadata`).
+- **Indexes:** Unique partial index `{ userId: 1 }` (`partialFilterExpression: { status: "active" }`) enforcing at most one active plan per user; `{ userId: 1, createdAt: -1 }`; `{ status: 1, expiresAt: 1 }`.
 
 ### 3.4 `payments`
 - **Purpose:** Immutable financial record of Razorpay Orders, verification status, plan snapshots, and refunds.
@@ -164,21 +152,26 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
   - `_id`: `ObjectId` (PK)
   - `userId`: `ObjectId` (ref `users`, required)
   - `walletId`: `ObjectId` (ref `creditWallets`, required)
-  - `type`: `"free_grant" | "plan_purchase" | "promo_grant" | "humanization_reserve" | "humanization_debit" | "job_refund" | "plan_expiry" | "admin_adjustment" | "admin_reversal"` (required)
+  - `type`: `"PLAN_GRANT" | "PROMOTIONAL_GRANT" | "RESERVATION" | "CONSUMPTION" | "REFUND" | "EXPIRATION" | "ADMIN_ADJUSTMENT"` (required)
   - `bucket`: `"plan" | "promo" | "mixed"` (required)
   - `amount`: `number` (required, signed integer; positive for credit, negative for debit)
-  - `balanceBefore`: `number` (required, integer `>= 0`)
   - `balanceAfter`: `number` (required, integer `>= 0`)
-  - `referenceType`: `"job" | "payment" | "admin" | "system"` (required)
+  - `referenceType`: `"plan" | "reservation" | "job" | "payment" | "admin" | "system"` (required)
   - `referenceId`: `string` (required)
   - `idempotencyKey`: `string` (required)
   - `actorId`: `ObjectId | null` (set for admin adjustments)
   - `description`: `string` (required, max 500 chars)
+  - `metadata`: `object`
   - `createdAt`: `Date` (required, immutable)
 - **Indexes & Constraints:**
   - Unique: `{ idempotencyKey: 1 }`
   - `{ userId: 1, createdAt: -1 }`, `{ referenceType: 1, referenceId: 1 }`
 - **Retention:** Immutable ledger; retained alongside financial records for audit/reconciliation.
+
+### 3.6b `creditReservations`
+- **Purpose:** Tracks credit holds across processing lifecycles (`RESERVED`, `FINALIZED`, `REFUNDED`, `EXPIRED`).
+- **Fields:** `userId`, `walletId`, `amount`, `reservedFromPlan`, `reservedFromPromo`, `status`, `referenceType`, `referenceId`, `idempotencyKey`, `reservedAt`, `finalizedAt`, `refundedAt`, `expiresAt`.
+- **Indexes:** Unique `{ userId: 1, idempotencyKey: 1 }`; `{ userId: 1, status: 1, createdAt: -1 }`; `{ status: 1, expiresAt: 1 }`.
 
 ### 3.7 `usageRecords`
 - **Purpose:** AI processing telemetry and cost accounting per completed/failed AI invocation.
