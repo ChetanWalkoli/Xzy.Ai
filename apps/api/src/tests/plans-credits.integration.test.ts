@@ -3,6 +3,7 @@ import request from "supertest";
 import * as OTPAuth from "otpauth";
 import {
   AuditLogModel,
+  CreditGrantModel,
   CreditLedgerModel,
   CreditReservationModel,
   CreditWalletModel,
@@ -61,6 +62,7 @@ describe("Phase 3 Plans & Credit Engine (Real MongoDB rs0)", () => {
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       AuditLogModel.deleteMany({})
@@ -75,6 +77,7 @@ describe("Phase 3 Plans & Credit Engine (Real MongoDB rs0)", () => {
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       AuditLogModel.deleteMany({})

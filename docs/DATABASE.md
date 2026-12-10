@@ -392,3 +392,20 @@ Multi-document ACID transactions (`session.withTransaction()`) are **mandatory**
 ### `webhookEvents` (`WebhookEventModel`)
 - Fields: `provider` (`"razorpay"`), `razorpayEventId`, `eventType`, `relatedOrderId`, `relatedPaymentId`, `processingStatus` (`RECEIVED | PROCESSED | IGNORED | FAILED`), `receivedAt`, `processedAt`, `failureReason`.
 - Indexes: `{ provider: 1, razorpayEventId: 1 }` (unique), `{ receivedAt: -1 }`.
+
+### `creditGrants` (`CreditGrantModel`) & Reservation Grant Allocations
+- **`creditGrants`:** Tracks individual `PLAN_GRANT`, `PROMOTIONAL_GRANT`, and positive `ADMIN_ADJUSTMENT` balances (`initialAmount`, `remainingAmount`, `reservedAmount`, `consumedAmount`, `expiredAmount`, `expiresAt`, `status: ACTIVE | DEPLETED | EXPIRED`, unique `idempotencyKey`). Indexed on `{ userId: 1, bucket: 1, status: 1, expiresAt: 1, createdAt: 1, _id: 1 }` for FEFO allocation and `{ status: 1, bucket: 1, expiresAt: 1 }` for per-grant expiration.
+- **`creditReservations.allocations`:** Records `{ grantId, amount, bucket }[]` for every reservation so finalization and refunds restore/consume the exact originating grants.
+
+### Legacy Credit Grant Backfill Migration (`backfill-credit-grants.ts`)
+- **Why & Who:** Existing wallets created prior to ADR-014 (`CreditGrantModel`) hold aggregate `planCredits` / `promoCredits` without `CreditGrant` records. Although `CreditsService` maintains runtime backward compatibility for legacy balances, running the backfill ensures legacy plan balances participate in FEFO ordering alongside new grants.
+- **Dry-run (default, non-destructive):**
+  ```powershell
+  pnpm --filter @xzy/api exec tsx src/scripts/backfill-credit-grants.ts
+  ```
+- **Execution (non-production):**
+  ```powershell
+  pnpm --filter @xzy/api exec tsx src/scripts/backfill-credit-grants.ts --execute
+  ```
+- **Production Authorization:** Refuses to run in `NODE_ENV=production` unless both `--execute` and `--allow-production` are passed after taking a MongoDB snapshot/backup (`mongodump`).
+- **Idempotency & Precautions:** Uses per-wallet MongoDB transactions and deterministic keys (`legacy-backfill:plan:<walletId>`, `legacy-backfill:promo:<walletId>`). Never modifies `CreditWallet` balances or `CreditLedger` entries, preserves `planCreditsExpiresAt` when present, and never invents an expiry when `null`.

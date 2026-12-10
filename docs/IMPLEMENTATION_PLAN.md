@@ -154,3 +154,4 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 - Implemented centralized ACID `PaymentFulfillmentService`, `PaymentsService`, `PaymentsController`, `/api/v1/payments/*`, raw-body webhook route, and admin MFA-protected `/api/v1/admin/payments*` + `/api/v1/admin/webhook-events`.
 - Integrated Razorpay Checkout (`usePlanCheckout`, `PricingPage`, `BillingPage`, payment history table) in `apps/web`.
 - Verified with unit tests (`packages/integrations`), real MongoDB `rs0` integration tests (`apps/api/src/tests/payments.integration.test.ts`), and Playwright E2E tests (`e2e/payments.spec.ts`).
+- **ADR-014 (Approved — Option A):** Implemented per-grant credit accounting (`CreditGrantModel`), FEFO consumption ordering, per-grant expiration, and exact per-grant reservation/refund tracking in `CreditsService`.

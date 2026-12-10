@@ -5,6 +5,7 @@ export * from "./models/session.model.js";
 export * from "./models/plan.model.js";
 export * from "./models/user-plan.model.js";
 export * from "./models/credit-wallet.model.js";
+export * from "./models/credit-grant.model.js";
 export * from "./models/credit-ledger.model.js";
 export * from "./models/credit-reservation.model.js";
 export * from "./models/audit-log.model.js";
@@ -14,6 +15,7 @@ export * from "./models/outbox-event.model.js";
 export * from "./models/payment.model.js";
 export * from "./models/webhook-event.model.js";
 export * from "./services/credits.service.js";
+export * from "./services/credit-migration.js";
 
 export async function connectDatabase(mongoUri: string): Promise<typeof mongoose> {
   if (mongoose.connection.readyState === 1) {
@@ -29,6 +31,10 @@ export async function disconnectDatabase(): Promise<void> {
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
+}
+
+export function getDatabaseName(): string {
+  return mongoose.connection.name || "unknown";
 }
 
 export async function pingDatabase(): Promise<boolean> {

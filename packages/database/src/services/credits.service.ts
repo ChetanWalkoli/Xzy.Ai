@@ -10,10 +10,12 @@ import type {
 import type { AdminCreditAdjustInput, CreditHistoryQuery } from "@xzy/validation";
 import { withMongoTransaction } from "../index.js";
 import { AuditLogModel } from "../models/audit-log.model.js";
+import { CreditGrantModel, type CreditGrantDocument } from "../models/credit-grant.model.js";
 import { CreditLedgerModel, toCreditLedgerEntryDto } from "../models/credit-ledger.model.js";
 import {
   CreditReservationModel,
-  toCreditReservationDto
+  toCreditReservationDto,
+  type CreditReservationAllocation
 } from "../models/credit-reservation.model.js";
 import {
   CreditWalletModel,
@@ -91,6 +93,117 @@ export class CreditsService {
     return wallet;
   }
 
+  private async syncNextPlanExpiry(
+    walletId: Types.ObjectId,
+    userId: Types.ObjectId,
+    session: ClientSession
+  ): Promise<Date | null> {
+    const earliest = await CreditGrantModel.findOne({
+      userId,
+      bucket: "plan",
+      status: "ACTIVE",
+      remainingAmount: { $gt: 0 },
+      expiresAt: { $ne: null }
+    })
+      .sort({ expiresAt: 1, createdAt: 1, _id: 1 })
+      .session(session);
+
+    if (earliest?.expiresAt) {
+      await CreditWalletModel.updateOne(
+        { _id: walletId },
+        { $set: { planCreditsExpiresAt: earliest.expiresAt } },
+        { session }
+      );
+      return earliest.expiresAt;
+    }
+
+    // Preserve legacy wallet expiry when untracked legacy planCredits remain
+    const walletDoc = await CreditWalletModel.findById(walletId).session(session);
+    if (walletDoc && walletDoc.planCredits > 0 && walletDoc.planCreditsExpiresAt) {
+      const activePlanGrants = await CreditGrantModel.find({
+        userId,
+        bucket: "plan",
+        status: "ACTIVE",
+        remainingAmount: { $gt: 0 }
+      }).session(session);
+      const trackedSum = activePlanGrants.reduce((sum, g) => sum + g.remainingAmount, 0);
+      if (walletDoc.planCredits > trackedSum) {
+        return walletDoc.planCreditsExpiresAt;
+      }
+    }
+
+    await CreditWalletModel.updateOne(
+      { _id: walletId },
+      { $set: { planCreditsExpiresAt: null } },
+      { session }
+    );
+    return null;
+  }
+
+  private async listFefoEligibleGrants(
+    userId: Types.ObjectId | string,
+    bucket: "plan" | "promo",
+    now: Date,
+    session: ClientSession
+  ): Promise<CreditGrantDocument[]> {
+    const grants = await CreditGrantModel.find({
+      userId,
+      bucket,
+      status: "ACTIVE",
+      remainingAmount: { $gt: 0 },
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
+    }).session(session);
+
+    return grants.sort((a, b) => {
+      if (a.expiresAt && b.expiresAt) {
+        const diff = a.expiresAt.getTime() - b.expiresAt.getTime();
+        if (diff !== 0) return diff;
+      } else if (a.expiresAt && !b.expiresAt) {
+        return -1;
+      } else if (!a.expiresAt && b.expiresAt) {
+        return 1;
+      }
+      const createdDiff = a.createdAt.getTime() - b.createdAt.getTime();
+      if (createdDiff !== 0) return createdDiff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
+  }
+
+  private async allocateFromGrants(
+    userId: Types.ObjectId | string,
+    bucket: "plan" | "promo",
+    needed: number,
+    now: Date,
+    session: ClientSession
+  ): Promise<{ taken: number; allocations: CreditReservationAllocation[] }> {
+    if (needed <= 0) {
+      return { taken: 0, allocations: [] };
+    }
+    const grants = await this.listFefoEligibleGrants(userId, bucket, now, session);
+    let remainingToTake = needed;
+    const allocations: CreditReservationAllocation[] = [];
+
+    for (const grant of grants) {
+      if (remainingToTake <= 0) break;
+      const take = Math.min(grant.remainingAmount, remainingToTake);
+      if (take <= 0) continue;
+
+      const updated = await CreditGrantModel.findOneAndUpdate(
+        { _id: grant._id, status: "ACTIVE", remainingAmount: { $gte: take } },
+        { $inc: { remainingAmount: -take, reservedAmount: take } },
+        { new: true, session }
+      );
+      if (!updated) {
+        throw new CreditServiceError(409, "CONCURRENT_CREDIT_UPDATE", "Grant balance changed.");
+      }
+
+      allocations.push({ grantId: grant._id, amount: take, bucket });
+      remainingToTake -= take;
+    }
+
+    return { taken: needed - remainingToTake, allocations };
+  }
+
   private async expirePlanCreditsIfNeeded(
     wallet: CreditWalletDocument,
     session: ClientSession
@@ -100,27 +213,36 @@ export class CreditsService {
     }
 
     const now = new Date();
-    if (
-      wallet.planCredits > 0 &&
-      wallet.planCreditsExpiresAt &&
-      wallet.planCreditsExpiresAt <= now
-    ) {
-      const expiredAmount = wallet.planCredits;
-      const expiredAtMs = wallet.planCreditsExpiresAt.getTime();
-      const updated = await CreditWalletModel.findOneAndUpdate(
-        { _id: wallet._id, planCredits: expiredAmount },
-        {
-          $set: {
-            planCredits: 0,
-            planCreditsExpiresAt: null,
-            availableCredits: wallet.promoCredits
-          }
-        },
-        { new: true, session }
-      );
+    const expiredGrants = await CreditGrantModel.find({
+      userId: wallet.userId,
+      bucket: "plan",
+      status: "ACTIVE",
+      expiresAt: { $ne: null, $lte: now },
+      remainingAmount: { $gt: 0 }
+    })
+      .sort({ expiresAt: 1, createdAt: 1, _id: 1 })
+      .session(session);
 
-      if (updated) {
-        const idempotencyKey = `expire:${wallet._id.toString()}:${expiredAtMs}`;
+    if (expiredGrants.length > 0) {
+      let totalExpired = 0;
+      let runningAvailable = wallet.availableCredits;
+
+      for (const grant of expiredGrants) {
+        const amt = grant.remainingAmount;
+        const updatedGrant = await CreditGrantModel.findOneAndUpdate(
+          { _id: grant._id, status: "ACTIVE", remainingAmount: amt },
+          {
+            $set: { status: "EXPIRED", remainingAmount: 0 },
+            $inc: { expiredAmount: amt }
+          },
+          { new: true, session }
+        );
+        if (!updatedGrant) continue;
+
+        totalExpired += amt;
+        runningAvailable = Math.max(0, runningAvailable - amt);
+
+        const idempotencyKey = `expire-grant:${grant._id.toString()}`;
         const existingLedger = await CreditLedgerModel.findOne({ idempotencyKey }).session(session);
         if (!existingLedger) {
           await CreditLedgerModel.create(
@@ -130,18 +252,101 @@ export class CreditsService {
                 walletId: wallet._id,
                 type: "EXPIRATION",
                 bucket: "plan",
-                amount: -expiredAmount,
-                balanceAfter: updated.availableCredits,
-                referenceType: "system",
-                referenceId: wallet._id.toString(),
+                amount: -amt,
+                balanceAfter: runningAvailable,
+                referenceType: "credit_grant",
+                referenceId: grant._id.toString(),
                 idempotencyKey,
-                description: "Expired unused 30-day plan credits"
+                description: "Expired unused plan credit grant",
+                metadata: {
+                  grantId: grant._id.toString(),
+                  expiredAt: grant.expiresAt?.toISOString() ?? null
+                }
               }
             ],
             { session }
           );
         }
-        return updated;
+      }
+
+      if (totalExpired > 0) {
+        const updatedWallet = await CreditWalletModel.findOneAndUpdate(
+          { _id: wallet._id, planCredits: { $gte: totalExpired }, availableCredits: { $gte: totalExpired } },
+          {
+            $inc: {
+              planCredits: -totalExpired,
+              availableCredits: -totalExpired
+            }
+          },
+          { new: true, session }
+        );
+        if (updatedWallet) {
+          const nextExpiry = await this.syncNextPlanExpiry(updatedWallet._id, updatedWallet.userId, session);
+          updatedWallet.planCreditsExpiresAt = nextExpiry;
+          return updatedWallet;
+        }
+      }
+      return wallet;
+    }
+
+    // Legacy / direct-wallet fallback only for plan credits not backed by active CreditGrant docs
+    if (
+      wallet.planCredits > 0 &&
+      wallet.planCreditsExpiresAt &&
+      wallet.planCreditsExpiresAt <= now
+    ) {
+      const activePlanGrants = await CreditGrantModel.find({
+        userId: wallet.userId,
+        bucket: "plan",
+        status: "ACTIVE",
+        remainingAmount: { $gt: 0 }
+      }).session(session);
+      const activeGrantPlanSum = activePlanGrants.reduce((sum, g) => sum + g.remainingAmount, 0);
+      const untrackedPlanCredits = Math.max(0, wallet.planCredits - activeGrantPlanSum);
+
+      if (untrackedPlanCredits > 0) {
+        const expiredAtMs = wallet.planCreditsExpiresAt.getTime();
+        const nextExpiry = await this.syncNextPlanExpiry(wallet._id, wallet.userId, session);
+        const updated = await CreditWalletModel.findOneAndUpdate(
+          {
+            _id: wallet._id,
+            planCredits: { $gte: untrackedPlanCredits },
+            availableCredits: { $gte: untrackedPlanCredits }
+          },
+          {
+            $inc: {
+              planCredits: -untrackedPlanCredits,
+              availableCredits: -untrackedPlanCredits
+            },
+            $set: { planCreditsExpiresAt: nextExpiry }
+          },
+          { new: true, session }
+        );
+
+        if (updated) {
+          const idempotencyKey = `expire:${wallet._id.toString()}:${expiredAtMs}`;
+          const existingLedger = await CreditLedgerModel.findOne({ idempotencyKey }).session(session);
+          if (!existingLedger) {
+            await CreditLedgerModel.create(
+              [
+                {
+                  userId: wallet.userId,
+                  walletId: wallet._id,
+                  type: "EXPIRATION",
+                  bucket: "plan",
+                  amount: -untrackedPlanCredits,
+                  balanceAfter: updated.availableCredits,
+                  referenceType: "system",
+                  referenceId: wallet._id.toString(),
+                  idempotencyKey,
+                  description: "Expired unused 30-day plan credits"
+                }
+              ],
+              { session }
+            );
+          }
+          return updated;
+        }
       }
     }
 
@@ -188,21 +393,37 @@ export class CreditsService {
         incFields.promoCredits = amount;
       }
 
-      const setFields: Record<string, unknown> = {};
-      if (opts.bucket === "plan" && opts.expiresAt !== undefined) {
-        setFields.planCreditsExpiresAt = opts.expiresAt;
-      }
-
       const updated = await CreditWalletModel.findOneAndUpdate(
         { _id: wallet._id },
-        {
-          $inc: incFields,
-          ...(Object.keys(setFields).length > 0 ? { $set: setFields } : {})
-        },
+        { $inc: incFields },
         { new: true, session }
       );
       if (!updated) {
         throw new CreditServiceError(500, "WALLET_UPDATE_FAILED", "Failed to update credit wallet.");
+      }
+
+      const [grantDoc] = await CreditGrantModel.create(
+        [
+          {
+            userId: updated.userId,
+            walletId: updated._id,
+            bucket: opts.bucket,
+            sourceType: opts.type,
+            referenceType: opts.referenceType,
+            referenceId: opts.referenceId,
+            idempotencyKey,
+            initialAmount: amount,
+            remainingAmount: amount,
+            expiresAt: opts.expiresAt ?? null,
+            status: "ACTIVE"
+          }
+        ],
+        { session }
+      );
+
+      if (opts.bucket === "plan") {
+        const nextExpiry = await this.syncNextPlanExpiry(updated._id, updated.userId, session);
+        updated.planCreditsExpiresAt = nextExpiry;
       }
 
       await CreditLedgerModel.create(
@@ -219,7 +440,11 @@ export class CreditsService {
             idempotencyKey,
             actorId: opts.actorId ?? null,
             description: opts.description,
-            metadata: opts.metadata ?? {}
+            metadata: {
+              ...(opts.metadata ?? {}),
+              grantId: grantDoc!._id.toString(),
+              expiresAt: opts.expiresAt ? opts.expiresAt.toISOString() : null
+            }
           }
         ],
         { session }
@@ -269,8 +494,32 @@ export class CreditsService {
         throw new CreditServiceError(402, "INSUFFICIENT_CREDITS", "Not enough available credits.");
       }
 
-      const fromPlan = Math.min(wallet.planCredits, amount);
-      const fromPromo = amount - fromPlan;
+      const now = new Date();
+      const targetPlan = Math.min(wallet.planCredits, amount);
+      const targetPromo = amount - targetPlan;
+
+      const planAlloc = await this.allocateFromGrants(
+        wallet.userId,
+        "plan",
+        targetPlan,
+        now,
+        session
+      );
+      const promoAlloc = await this.allocateFromGrants(
+        wallet.userId,
+        "promo",
+        targetPromo,
+        now,
+        session
+      );
+
+      // Preserve legacy wallet compatibility if a wallet had balances before grant records existed
+      const fromPlan = targetPlan;
+      const fromPromo = targetPromo;
+      const allocations: CreditReservationAllocation[] = [
+        ...planAlloc.allocations,
+        ...promoAlloc.allocations
+      ];
 
       const updatedWallet = await CreditWalletModel.findOneAndUpdate(
         {
@@ -296,7 +545,11 @@ export class CreditsService {
         throw new CreditServiceError(402, "INSUFFICIENT_CREDITS", "Not enough available credits.");
       }
 
-      const now = new Date();
+      if (fromPlan > 0) {
+        const nextExpiry = await this.syncNextPlanExpiry(updatedWallet._id, updatedWallet.userId, session);
+        updatedWallet.planCreditsExpiresAt = nextExpiry;
+      }
+
       const ttlMs = (opts.ttlMinutes ?? 10) * 60 * 1000;
 
       const [reservation] = await CreditReservationModel.create(
@@ -307,6 +560,7 @@ export class CreditsService {
             amount,
             reservedFromPlan: fromPlan,
             reservedFromPromo: fromPromo,
+            allocations,
             status: "RESERVED",
             referenceType: opts.referenceType,
             referenceId: opts.referenceId,
@@ -389,6 +643,23 @@ export class CreditsService {
           "INVALID_RESERVATION_STATE",
           "Reservation state changed concurrently."
         );
+      }
+
+      if (current.allocations && current.allocations.length > 0) {
+        for (const alloc of current.allocations) {
+          const g = await CreditGrantModel.findOneAndUpdate(
+            { _id: alloc.grantId, reservedAmount: { $gte: alloc.amount } },
+            { $inc: { reservedAmount: -alloc.amount, consumedAmount: alloc.amount } },
+            { new: true, session }
+          );
+          if (g && g.remainingAmount === 0 && g.reservedAmount === 0 && g.status === "ACTIVE") {
+            await CreditGrantModel.updateOne(
+              { _id: g._id },
+              { $set: { status: "DEPLETED" } },
+              { session }
+            );
+          }
+        }
       }
 
       const updatedWallet = await CreditWalletModel.findOneAndUpdate(
@@ -496,6 +767,23 @@ export class CreditsService {
         );
       }
 
+      if (current.allocations && current.allocations.length > 0) {
+        for (const alloc of current.allocations) {
+          const g = await CreditGrantModel.findOneAndUpdate(
+            { _id: alloc.grantId, reservedAmount: { $gte: alloc.amount } },
+            { $inc: { reservedAmount: -alloc.amount, remainingAmount: alloc.amount } },
+            { new: true, session }
+          );
+          if (g && g.status === "DEPLETED" && g.remainingAmount > 0) {
+            await CreditGrantModel.updateOne(
+              { _id: g._id },
+              { $set: { status: "ACTIVE" } },
+              { session }
+            );
+          }
+        }
+      }
+
       const updatedWallet = await CreditWalletModel.findOneAndUpdate(
         {
           _id: current.walletId,
@@ -522,6 +810,11 @@ export class CreditsService {
           "WALLET_INVARIANT_ERROR",
           "Reserved credits mismatch during refund."
         );
+      }
+
+      if (current.reservedFromPlan > 0) {
+        const nextExpiry = await this.syncNextPlanExpiry(updatedWallet._id, updatedWallet.userId, session);
+        updatedWallet.planCreditsExpiresAt = nextExpiry;
       }
 
       const bucket: CreditBucket =
@@ -681,6 +974,35 @@ export class CreditsService {
           );
         }
         wallet = updated;
+
+        const now = new Date();
+        for (const [bkt, bktAmt] of [
+          ["plan", fromPlan],
+          ["promo", fromPromo]
+        ] as const) {
+          let rem = bktAmt;
+          if (rem <= 0) continue;
+          const grants = await this.listFefoEligibleGrants(wallet.userId, bkt, now, session);
+          for (const g of grants) {
+            if (rem <= 0) break;
+            const take = Math.min(g.remainingAmount, rem);
+            if (take <= 0) continue;
+            const ug = await CreditGrantModel.findOneAndUpdate(
+              { _id: g._id, remainingAmount: { $gte: take } },
+              { $inc: { remainingAmount: -take } },
+              { new: true, session }
+            );
+            if (ug && ug.remainingAmount === 0 && ug.reservedAmount === 0) {
+              await CreditGrantModel.updateOne(
+                { _id: ug._id },
+                { $set: { status: "DEPLETED" } },
+                { session }
+              );
+            }
+            rem -= take;
+          }
+        }
+        await this.syncNextPlanExpiry(wallet._id, wallet.userId, session);
       } else {
         const incFields: Record<string, number> = {
           availableCredits: input.amount,
@@ -697,6 +1019,25 @@ export class CreditsService {
           { new: true, session }
         );
         wallet = updated!;
+
+        await CreditGrantModel.create(
+          [
+            {
+              userId: wallet.userId,
+              walletId: wallet._id,
+              bucket: input.bucket,
+              sourceType: "ADMIN_ADJUSTMENT",
+              referenceType: "admin",
+              referenceId: adminId.toString(),
+              idempotencyKey,
+              initialAmount: input.amount,
+              remainingAmount: input.amount,
+              expiresAt: null,
+              status: "ACTIVE"
+            }
+          ],
+          { session }
+        );
       }
 
       await CreditLedgerModel.create(

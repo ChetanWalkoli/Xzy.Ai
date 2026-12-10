@@ -4,6 +4,7 @@ import request from "supertest";
 import * as OTPAuth from "otpauth";
 import {
   AuditLogModel,
+  CreditGrantModel,
   CreditLedgerModel,
   CreditReservationModel,
   CreditWalletModel,
@@ -81,6 +82,7 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       PaymentModel.deleteMany({}),
@@ -98,6 +100,7 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       PaymentModel.deleteMany({}),

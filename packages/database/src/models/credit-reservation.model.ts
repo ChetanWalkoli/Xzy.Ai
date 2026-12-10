@@ -1,6 +1,12 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 import type { CreditReservationDto, CreditReservationStatus } from "@xzy/shared-types";
 
+export interface CreditReservationAllocation {
+  grantId: Types.ObjectId;
+  amount: number;
+  bucket: "plan" | "promo";
+}
+
 export interface CreditReservationDocument extends Document {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
@@ -8,6 +14,7 @@ export interface CreditReservationDocument extends Document {
   amount: number;
   reservedFromPlan: number;
   reservedFromPromo: number;
+  allocations: CreditReservationAllocation[];
   status: CreditReservationStatus;
   referenceType: string;
   referenceId: string;
@@ -27,6 +34,16 @@ const creditReservationSchema = new Schema<CreditReservationDocument>(
     amount: { type: Number, required: true, min: 1 },
     reservedFromPlan: { type: Number, required: true, default: 0, min: 0 },
     reservedFromPromo: { type: Number, required: true, default: 0, min: 0 },
+    allocations: {
+      type: [
+        {
+          grantId: { type: Schema.Types.ObjectId, ref: "CreditGrant", required: true },
+          amount: { type: Number, required: true, min: 1 },
+          bucket: { type: String, enum: ["plan", "promo"], required: true }
+        }
+      ],
+      default: []
+    },
     status: {
       type: String,
       enum: ["RESERVED", "FINALIZED", "REFUNDED", "EXPIRED"],

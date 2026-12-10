@@ -130,3 +130,13 @@ Inside a single MongoDB `rs0` transaction (`withMongoTransaction`):
   - If Razorpay credentials are unavailable on the worker, `reconcilePendingPayments` skips provider lookups safely without marking valid payments failed, and unpaid orders without a payment ID expire after 60 minutes (`EXPIRED`).
   - If Razorpay's API is temporarily unavailable during reconciliation, transient `fetchPayment` errors are caught and retried on the next 120-second cycle.
   - If the application is down during webhook delivery, Razorpay retries delivery and/or `reconcilePendingPayments` reconciles any captured payment on recovery.
+
+### Approved Plan Supersession & Credit Preservation (ADR-014 — Option A)
+- Upgrading or purchasing a new paid plan immediately replaces your active plan (`superseded` -> `active`) with a fresh 30-day validity period starting at verified payment fulfillment.
+- Any unused credits from your previous plan remain available until their original expiration date and are consumed automatically before newer credits using **FEFO (First Expiring, First Out)** ordering.
+- Each grant expires independently at its own `expiresAt` timestamp; superseding a plan never extends or wipes earlier grants, and promotional credits retain their own expiration rules.
+
+### Legacy Credit Grant Migration Procedure
+- Run `pnpm --filter @xzy/api exec tsx src/scripts/backfill-credit-grants.ts` (dry-run) to inspect wallets needing backfill without writing to MongoDB.
+- After verifying backup/snapshot in staging or production, run with `--execute` (and `--allow-production` only when `NODE_ENV=production`).
+- Re-running the command is idempotent and creates `0` duplicate grants.

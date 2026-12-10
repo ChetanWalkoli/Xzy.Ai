@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import {
+  CreditGrantModel,
   CreditLedgerModel,
   CreditReservationModel,
   CreditWalletModel,
@@ -60,6 +61,7 @@ describe("Phase 4 Humanization API & Credit Integration (Real MongoDB rs0)", () 
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       HumanizationJobModel.deleteMany({}),
@@ -80,6 +82,7 @@ describe("Phase 4 Humanization API & Credit Integration (Real MongoDB rs0)", () 
       PlanModel.deleteMany({}),
       UserPlanModel.deleteMany({}),
       CreditWalletModel.deleteMany({}),
+      CreditGrantModel.deleteMany({}),
       CreditLedgerModel.deleteMany({}),
       CreditReservationModel.deleteMany({}),
       HumanizationJobModel.deleteMany({}),

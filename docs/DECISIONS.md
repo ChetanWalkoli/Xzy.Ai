@@ -85,9 +85,10 @@ This document records confirmed architectural decisions, recommended engineering
 | **UNRES-007** | **Transactional Email Vendor** | Affects Phase 2/10 production setup | Resend, AWS SES, or Postmark |
 
 | **ADR-013** | **Razorpay Native HTTP Client** | Implemented `RazorpayHttpClient` using Node native `fetch` + Basic Auth + `crypto.timingSafeEqual` in `packages/integrations` rather than adding an unmaintained third-party SDK wrapper | Accepted |
-| **ADR-014** | **Paid Plan Overlap Supersession** | When a user purchases a paid plan while another plan is active, `PlansService.activatePaidPlanFromPayment` marks the prior `UserPlan` as `superseded` and activates the new 30-day plan + credits inside the fulfillment transaction; prorating/duration-stacking remains configurable if product policy changes | Provisional (Needs Product Approval) |
+| **ADR-014** | **Paid Plan Overlap Supersession (Option A)** | When a user purchases a paid plan while another plan is active, `PlansService.activatePaidPlanFromPayment` marks the prior `UserPlan` as `superseded`, activates the new 30-day plan at verified fulfillment, and preserves unused credits from the superseded plan until their original `expiresAt` via `CreditGrantModel` + FEFO consumption | APPROVED |
 
-### ADR-014 Commercial Policy Clarification (Awaiting Product Approval)
-- **Current Technical Behavior:** `PlansService.activatePaidPlanFromPayment` marks any prior `active` `UserPlan` as `superseded`, creates a new `active` `UserPlan` starting at verified fulfillment (`expiresAt = activatedAt + 30 days`), and grants the new plan's credits via `CreditsService.grantCredits` with the new plan's `expiresAt`.
-- **Remaining Credits & Ledger:** Previously granted credits remain tracked separately with their original expiration metadata in `CreditWallet` / `CreditLedger` (not wiped and not merged into the new 30-day window).
-- **Approval Status:** **Awaiting Product Approval** — do not treat supersession vs. duration-stacking or remaining-credit proration as an approved commercial policy.
+### ADR-014 Approved Policy (`APPROVED` — Option A: Supersede)
+- **Plan Activation:** Purchasing a new paid plan immediately marks the previous active `UserPlan` as `superseded` and starts a fresh 30-day `UserPlan` at verified fulfillment (`expiresAt = activatedAt + 30 days`). Remaining days from the superseded plan are not added to the new plan.
+- **Credit Preservation & FEFO:** Unused credits from the superseded plan are never deleted, merged, or extended; they remain in their own `CreditGrant` record until their original `expiresAt` and are consumed first under **FEFO (First Expiring, First Out)** ordering (earliest `expiresAt`, then `createdAt`, then `_id`).
+- **Promotional Credits:** Promotional grants remain tracked separately with their own expiration rules. No automatic rollover beyond original grant expiration.
+- **Unresolved Policies Kept Separate:** GST/invoicing (`UNRES-001`), refund eligibility/credit clawback (`UNRES-004`), final commercial pricing (`UNRES-005`), production email vendor (`UNRES-007`), and statutory data retention remain unresolved.
