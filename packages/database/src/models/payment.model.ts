@@ -1,5 +1,10 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
-import type { PaymentDto, PaymentPlanSnapshot, PaymentStatus } from "@xzy/shared-types";
+import type {
+  PaymentDto,
+  PaymentFulfillmentStatus,
+  PaymentPlanSnapshot,
+  PaymentStatus
+} from "@xzy/shared-types";
 
 export interface PaymentDocument extends Document {
   _id: Types.ObjectId;
@@ -11,6 +16,7 @@ export interface PaymentDocument extends Document {
   amountInPaise: number;
   currency: string;
   status: PaymentStatus;
+  fulfillmentStatus: PaymentFulfillmentStatus;
   checkoutSignatureVerified: boolean;
   refundedAmountInPaise: number;
   refundIds: string[];
@@ -49,16 +55,24 @@ const paymentSchema = new Schema<PaymentDocument>(
       type: String,
       enum: [
         "CREATED",
+        "ORDER_CREATED",
         "PENDING",
         "AUTHORIZED",
         "CAPTURED",
         "FAILED",
+        "EXPIRED",
         "CANCELLED",
         "REFUNDED",
         "PARTIALLY_REFUNDED"
       ],
       required: true,
       default: "CREATED"
+    },
+    fulfillmentStatus: {
+      type: String,
+      enum: ["NOT_STARTED", "PROCESSING", "FULFILLED", "FAILED"],
+      required: true,
+      default: "NOT_STARTED"
     },
     checkoutSignatureVerified: { type: Boolean, required: true, default: false },
     refundedAmountInPaise: { type: Number, required: true, default: 0, min: 0 },
@@ -95,6 +109,7 @@ export function toPaymentDto(payment: PaymentDocument): PaymentDto {
     amountInPaise: payment.amountInPaise,
     currency: payment.currency,
     status: payment.status,
+    fulfillmentStatus: payment.fulfillmentStatus ?? "NOT_STARTED",
     checkoutSignatureVerified: payment.checkoutSignatureVerified,
     refundedAmountInPaise: payment.refundedAmountInPaise,
     planSnapshot: {

@@ -245,13 +245,17 @@ export interface HumanizationHistoryItemDto {
 
 export type PaymentStatus =
   | "CREATED"
+  | "ORDER_CREATED"
   | "PENDING"
   | "AUTHORIZED"
   | "CAPTURED"
   | "FAILED"
+  | "EXPIRED"
   | "CANCELLED"
   | "REFUNDED"
   | "PARTIALLY_REFUNDED";
+
+export type PaymentFulfillmentStatus = "NOT_STARTED" | "PROCESSING" | "FULFILLED" | "FAILED";
 
 export type WebhookProcessingStatus = "RECEIVED" | "PROCESSED" | "IGNORED" | "FAILED";
 
@@ -272,6 +276,7 @@ export interface PaymentDto {
   amountInPaise: number;
   currency: string;
   status: PaymentStatus;
+  fulfillmentStatus: PaymentFulfillmentStatus;
   checkoutSignatureVerified: boolean;
   refundedAmountInPaise: number;
   planSnapshot: PaymentPlanSnapshot;

@@ -85,7 +85,7 @@ export function createApp(options: CreateAppOptions): Express {
   // Mount Razorpay webhook BEFORE express.json(), Origin, and CSRF middleware
   // so signature verification runs on exact raw HTTP request bytes.
   app.post(
-    API_ROUTES.payments.webhook,
+    [API_ROUTES.payments.webhook, API_ROUTES.webhooks.razorpay],
     express.raw({ type: "application/json", limit: "1mb" }),
     asyncHandler(paymentsController.webhook)
   );

@@ -86,3 +86,8 @@ This document records confirmed architectural decisions, recommended engineering
 
 | **ADR-013** | **Razorpay Native HTTP Client** | Implemented `RazorpayHttpClient` using Node native `fetch` + Basic Auth + `crypto.timingSafeEqual` in `packages/integrations` rather than adding an unmaintained third-party SDK wrapper | Accepted |
 | **ADR-014** | **Paid Plan Overlap Supersession** | When a user purchases a paid plan while another plan is active, `PlansService.activatePaidPlanFromPayment` marks the prior `UserPlan` as `superseded` and activates the new 30-day plan + credits inside the fulfillment transaction; prorating/duration-stacking remains configurable if product policy changes | Provisional (Needs Product Approval) |
+
+### ADR-014 Commercial Policy Clarification (Awaiting Product Approval)
+- **Current Technical Behavior:** `PlansService.activatePaidPlanFromPayment` marks any prior `active` `UserPlan` as `superseded`, creates a new `active` `UserPlan` starting at verified fulfillment (`expiresAt = activatedAt + 30 days`), and grants the new plan's credits via `CreditsService.grantCredits` with the new plan's `expiresAt`.
+- **Remaining Credits & Ledger:** Previously granted credits remain tracked separately with their original expiration metadata in `CreditWallet` / `CreditLedger` (not wiped and not merged into the new 30-day window).
+- **Approval Status:** **Awaiting Product Approval** — do not treat supersession vs. duration-stacking or remaining-credit proration as an approved commercial policy.

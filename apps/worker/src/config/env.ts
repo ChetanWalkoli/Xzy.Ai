@@ -31,6 +31,8 @@ const workerEnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  RAZORPAY_KEY_ID: z.string().optional().default(""),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(""),
   CREDIT_ROLLOVER_ENABLED: z
     .enum(["true", "false"])
     .default("false")

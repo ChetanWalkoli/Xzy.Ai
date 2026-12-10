@@ -1,11 +1,24 @@
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { AIProviderError, type AIProvider } from "@xzy/ai";
 import { CreditsService, connectDatabase, disconnectDatabase } from "@xzy/database";
-import { QUEUE_NAMES, createRedisConnection, type HumanizationJobPayload } from "@xzy/queues";
+import {
+  createEmailQueue,
+  createRedisConnection,
+  enqueueEmailJob,
+  type HumanizationJobPayload
+} from "@xzy/queues";
+import { createApp } from "../apps/api/src/app";
+import { createMemoryRateLimitStore } from "../apps/api/src/middleware/rate-limit";
 import { createHumanizerJobProcessor } from "../apps/worker/src/processors/humanizer.processor";
 
 let worker: Worker<HumanizationJobPayload> | null = null;
+let isolatedQueue: Queue<HumanizationJobPayload> | null = null;
+let emailQueue: ReturnType<typeof createEmailQueue> | null = null;
+let apiServer: Server | null = null;
+let apiBaseUrl = "";
 let redis: ReturnType<typeof createRedisConnection> | null = null;
 
 test.describe("Phase 4 End-to-End Humanizer Flow", () => {
@@ -17,9 +30,58 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
     redis = createRedisConnection(redisUrl);
     await redis.ping();
 
+    // Isolated queue prevents a running dev worker on "humanizer-jobs" from stealing E2E jobs.
+    const isolatedQueueName = `humanizer-jobs-e2e-${Date.now()}`;
+    isolatedQueue = new Queue<HumanizationJobPayload>(isolatedQueueName, {
+      connection: redis,
+      defaultJobOptions: {
+        attempts: 1,
+        removeOnComplete: 100,
+        removeOnFail: 100
+      }
+    });
+    emailQueue = createEmailQueue(redis);
+
+    const app = createApp({
+      environment: "test",
+      webBaseUrl: "http://localhost:5173",
+      allowedOrigins: ["http://localhost:5173"],
+      sessionTtlHours: 24,
+      cookieConfig: {
+        domain: "",
+        secure: false,
+        sameSite: "lax"
+      },
+      argon2: {
+        memoryCost: 16384,
+        timeCost: 2,
+        parallelism: 1
+      },
+      mfaEncryptionKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      rateLimitStore: createMemoryRateLimitStore(),
+      enqueueEmail: async (payload) => {
+        await enqueueEmailJob(emailQueue!, payload);
+      },
+      enqueueHumanization: async (payload) => {
+        await isolatedQueue!.add("humanize", payload, { jobId: payload.jobId });
+      },
+      healthDeps: {
+        checkDb: async () => true,
+        checkRedis: async () => true
+      }
+    });
+
+    await new Promise<void>((resolve) => {
+      apiServer = app.listen(0, "127.0.0.1", () => {
+        const addr = apiServer!.address() as AddressInfo;
+        apiBaseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+
     const deterministicTestProvider: AIProvider = {
       getProviderName: () => "gemini",
-      getModelName: () => "gemini-2.5-flash",
+      getModelName: () => "gemini-3.5-flash-lite",
       humanize: async (input) => {
         if (input.includes("SIMULATE_PROVIDER_FAILURE")) {
           throw new AIProviderError("AI_QUOTA_EXCEEDED", "Simulated E2E failure", false);
@@ -27,7 +89,7 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
         return {
           text: `Humanized: ${input}`,
           provider: "gemini",
-          model: "gemini-2.5-flash",
+          model: "gemini-3.5-flash-lite",
           inputTokens: 15,
           outputTokens: 12,
           durationMs: 45
@@ -37,7 +99,7 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
 
     const creditsService = new CreditsService({ creditRolloverEnabled: false });
     worker = new Worker<HumanizationJobPayload>(
-      QUEUE_NAMES.humanizerJobs,
+      isolatedQueueName,
       createHumanizerJobProcessor({
         aiProvider: deterministicTestProvider,
         creditsService,
@@ -50,6 +112,12 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
 
   test.afterAll(async () => {
     if (worker) await worker.close();
+    if (isolatedQueue) await isolatedQueue.obliterate({ force: true }).catch(() => undefined);
+    if (isolatedQueue) await isolatedQueue.close();
+    if (emailQueue) await emailQueue.close();
+    if (apiServer) {
+      await new Promise<void>((resolve) => apiServer!.close(() => resolve()));
+    }
     if (redis) await redis.quit();
     await disconnectDatabase();
   });
@@ -62,6 +130,18 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
     const password = "E2EPhase4Password123!";
 
     await request.delete("http://127.0.0.1:8025/api/v1/messages");
+
+    // Route browser /api/* requests to our isolated E2E API server (keeping same-origin cookies on localhost:5173)
+    await page.route("**/api/**", async (route) => {
+      try {
+        const reqUrl = new URL(route.request().url());
+        const targetUrl = `${apiBaseUrl}${reqUrl.pathname}${reqUrl.search}`;
+        const response = await route.fetch({ url: targetUrl });
+        await route.fulfill({ response });
+      } catch {
+        // Ignore routes aborted when page closes at end of test
+      }
+    });
 
     // 1. Register
     await page.goto("/register");
@@ -136,5 +216,6 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
 
     await expect(page.getByText(/Processing failed/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("link", { name: "Credits (99)" })).toBeVisible();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 });

@@ -65,6 +65,23 @@ export class PaymentsController {
     });
   };
 
+  getStatusById = async (req: Request, res: Response): Promise<void> => {
+    const payment = await this.service.getPaymentById(
+      req.auth!.user._id,
+      String(req.params.paymentId)
+    );
+    res.status(200).json({
+      success: true,
+      data: {
+        id: payment.id,
+        status: payment.status,
+        fulfillmentStatus: payment.fulfillmentStatus,
+        planActivatedAt: payment.planActivatedAt
+      },
+      meta: { requestId: String(res.locals.requestId) }
+    });
+  };
+
   listHistory = async (req: Request, res: Response): Promise<void> => {
     const parsed = paymentHistoryQuerySchema.safeParse(req.query);
     if (!parsed.success) {

@@ -191,3 +191,8 @@ Mutating endpoints involving credits or payments (`POST /humanizer/jobs`, `POST 
 - `GET /api/v1/admin/payments` — Filterable by `status` and `search` (`razorpayOrderId`, `razorpayPaymentId`, `internalOrderId`), paginated.
 - `GET /api/v1/admin/payments/:paymentId` — Returns `{ payment }`.
 - `GET /api/v1/admin/webhook-events` — Paginated `WebhookEventDto[]` log.
+
+### Additional Phase 5 Endpoints & Recovery
+- `GET /api/v1/payments` — Authenticated alias for `GET /api/v1/payments/history`.
+- `GET /api/v1/payments/:paymentId/status` — Authenticated, ownership-scoped status & `fulfillmentStatus` check.
+- `POST /api/v1/webhooks/razorpay` — Raw-body webhook alias alongside `POST /api/v1/payments/webhook`, supporting `payment.captured`, `order.paid`, `payment.authorized`, `payment.failed`, `refund.created`, and `refund.processed`.

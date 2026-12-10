@@ -247,10 +247,12 @@ export const paymentHistoryQuerySchema = paginationQuerySchema.extend({
   status: z
     .enum([
       "CREATED",
+      "ORDER_CREATED",
       "PENDING",
       "AUTHORIZED",
       "CAPTURED",
       "FAILED",
+      "EXPIRED",
       "CANCELLED",
       "REFUNDED",
       "PARTIALLY_REFUNDED"

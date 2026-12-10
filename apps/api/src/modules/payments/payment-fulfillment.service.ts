@@ -7,6 +7,7 @@ import {
 import type { PaymentDto } from "@xzy/shared-types";
 import { AppError } from "../../utils/errors.js";
 import type { PlansService } from "../plans/plans.service.js";
+import { canTransitionPaymentStatus, isCapturedOrRefundedStatus } from "./payment-state-machine.js";
 
 export interface FulfillCapturedParams {
   razorpayOrderId: string;
@@ -34,14 +35,13 @@ export class PaymentFulfillmentService {
       }
 
       if (
-        payment.status === "CAPTURED" ||
-        payment.status === "REFUNDED" ||
-        payment.status === "PARTIALLY_REFUNDED"
+        payment.fulfillmentStatus === "FULFILLED" ||
+        isCapturedOrRefundedStatus(payment.status)
       ) {
         return { payment: toPaymentDto(payment), fulfilled: false };
       }
 
-      if (payment.status === "FAILED" || payment.status === "CANCELLED") {
+      if (!canTransitionPaymentStatus(payment.status, "CAPTURED")) {
         throw new AppError(
           409,
           "INVALID_PAYMENT_STATE",
@@ -64,11 +64,13 @@ export class PaymentFulfillmentService {
       const updated = await PaymentModel.findOneAndUpdate(
         {
           _id: payment._id,
-          status: { $in: ["CREATED", "PENDING", "AUTHORIZED"] }
+          fulfillmentStatus: { $ne: "FULFILLED" },
+          status: { $in: ["CREATED", "ORDER_CREATED", "PENDING", "AUTHORIZED", "FAILED"] }
         },
         {
           $set: {
             status: "CAPTURED",
+            fulfillmentStatus: "FULFILLED",
             razorpayPaymentId: params.razorpayPaymentId,
             paymentCapturedAt: now,
             planActivatedAt: now,
@@ -127,7 +129,7 @@ export class PaymentFulfillmentService {
     const updated = await PaymentModel.findOneAndUpdate(
       {
         razorpayOrderId: params.razorpayOrderId,
-        status: { $in: ["CREATED", "PENDING"] }
+        status: { $in: ["CREATED", "ORDER_CREATED", "PENDING"] }
       },
       {
         $set: {
@@ -149,7 +151,7 @@ export class PaymentFulfillmentService {
     const updated = await PaymentModel.findOneAndUpdate(
       {
         razorpayOrderId: params.razorpayOrderId,
-        status: { $in: ["CREATED", "PENDING", "AUTHORIZED"] }
+        status: { $in: ["CREATED", "ORDER_CREATED", "PENDING", "AUTHORIZED"] }
       },
       {
         $set: {

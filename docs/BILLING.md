@@ -119,3 +119,14 @@ Inside a single MongoDB `rs0` transaction (`withMongoTransaction`):
 1. Create a Razorpay Test Mode account and generate Test API Keys (`rzp_test_...` + secret) and a Webhook Secret.
 2. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in root `.env` (never prefix with `VITE_`).
 3. Expose local API (`http://localhost:4000`) with a tunnel (e.g., `ngrok http 4000`) and register `<tunnel-url>/api/v1/payments/webhook` in Razorpay Dashboard for `payment.captured`, `payment.failed`, and `refund.processed`.
+
+### Payment State Machine & Worker Reconciliation
+- `apps/api/src/modules/payments/payment-state-machine.ts` enforces valid transitions and tracks `fulfillmentStatus` (`NOT_STARTED | PROCESSING | FULFILLED | FAILED`) separately from `status`, preventing `CAPTURED` from downgrading while allowing out-of-order `FAILED -> CAPTURED` recovery on verified capture.
+- `apps/worker/src/processors/recovery.processor.ts` (`reconcilePendingPayments`) periodically reconciles captured-but-unfulfilled or stale `PENDING`/`AUTHORIZED` orders against Razorpay (`fetchPayment`) when Razorpay keys are configured in worker env, and expires unpaid orders without a payment ID after 60 minutes (`EXPIRED`).
+
+### Webhook Retry Durability & Reconciliation Strategy (v1)
+- **Why no separate webhook BullMQ queue in v1:** Incoming webhooks are durably persisted to `WebhookEventModel` (`RECEIVED`) before processing, and failures mark the event `FAILED` and return an HTTP 5xx error so Razorpay's built-in exponential retry schedule redelivers the event. Simultaneously, `reconcilePendingPayments` in `apps/worker` polls MongoDB every 120 seconds for captured-but-unfulfilled or stale `PENDING`/`AUTHORIZED` orders (older than 5 minutes) and verifies them directly via `razorpay.fetchPayment`.
+- **Recovery Timing & Outage Behavior:**
+  - If Razorpay credentials are unavailable on the worker, `reconcilePendingPayments` skips provider lookups safely without marking valid payments failed, and unpaid orders without a payment ID expire after 60 minutes (`EXPIRED`).
+  - If Razorpay's API is temporarily unavailable during reconciliation, transient `fetchPayment` errors are caught and retried on the next 120-second cycle.
+  - If the application is down during webhook delivery, Razorpay retries delivery and/or `reconcilePendingPayments` reconciles any captured payment on recovery.

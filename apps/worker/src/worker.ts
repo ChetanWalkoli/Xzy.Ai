@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { GeminiProvider, type AIProvider } from "@xzy/ai";
 import { CreditsService, connectDatabase, disconnectDatabase } from "@xzy/database";
-import { createEmailService } from "@xzy/integrations";
+import { RazorpayHttpClient, createEmailService } from "@xzy/integrations";
 import {
   QUEUE_NAMES,
   createHumanizationQueue,
@@ -14,6 +14,7 @@ import { loadWorkerEnv } from "./config/env.js";
 import { createEmailJobProcessor } from "./processors/email.processor.js";
 import { createHumanizerJobProcessor } from "./processors/humanizer.processor.js";
 import {
+  reconcilePendingPayments,
   recoverStaleHumanizationJobs,
   relayPendingOutboxEvents
 } from "./processors/recovery.processor.js";
@@ -110,6 +111,24 @@ async function startWorker(): Promise<void> {
     });
   }, 60_000);
 
+  const razorpayClient =
+    env.RAZORPAY_KEY_ID.trim() && env.RAZORPAY_KEY_SECRET.trim()
+      ? new RazorpayHttpClient({
+          keyId: env.RAZORPAY_KEY_ID.trim(),
+          keySecret: env.RAZORPAY_KEY_SECRET.trim(),
+          webhookSecret: ""
+        })
+      : null;
+
+  const paymentReconcileTimer = setInterval(() => {
+    void reconcilePendingPayments({
+      creditsService,
+      razorpay: razorpayClient
+    }).catch((err) => {
+      console.error("[worker:recovery] payment reconciliation error:", err);
+    });
+  }, 120_000);
+
   console.log(
     `[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}${humanizerWorker ? `, ${QUEUE_NAMES.humanizerJobs}` : ""}`
   );
@@ -118,6 +137,7 @@ async function startWorker(): Promise<void> {
     console.log(`[worker] received ${signal}, shutting down...`);
     clearInterval(outboxTimer);
     clearInterval(staleTimer);
+    clearInterval(paymentReconcileTimer);
     await Promise.allSettled([
       emailWorker.close(),
       ...(humanizerWorker ? [humanizerWorker.close()] : []),

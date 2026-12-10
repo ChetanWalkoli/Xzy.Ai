@@ -790,4 +790,176 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
     expect(adminWebhooksRes.status).toBe(200);
     expect(adminWebhooksRes.body.data.events.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("supports /webhooks/razorpay, order.paid, out-of-order FAILED -> CAPTURED recovery, and payment status routes", async () => {
+    const { cookies, userId } = await registerAndLoginUser("outoforder@example.com");
+    const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+    const orderRes = await request(app)
+      .post(API_ROUTES.payments.orders)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({ planId: String(proPlan!._id) });
+    expect(orderRes.status).toBe(201);
+    const { razorpayOrderId, payment } = orderRes.body.data;
+
+    // 1) Out-of-order payment.failed arrives first on /api/v1/webhooks/razorpay
+    const failPayload = JSON.stringify({
+      event: "payment.failed",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_ooo_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "failed",
+            error_code: "GATEWAY_ERROR",
+            error_description: "Temporary failure"
+          }
+        }
+      }
+    });
+    const failRes = await request(app)
+      .post(API_ROUTES.webhooks.razorpay)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(failPayload))
+      .set("x-razorpay-event-id", "evt_ooo_fail_1")
+      .send(failPayload);
+    expect(failRes.status).toBe(200);
+
+    // 2) Subsequent verified order.paid recovers and fulfills the payment
+    const paidPayload = JSON.stringify({
+      event: "order.paid",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_ooo_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "captured",
+            captured: true
+          }
+        }
+      }
+    });
+    const paidRes = await request(app)
+      .post(API_ROUTES.webhooks.razorpay)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(paidPayload))
+      .set("x-razorpay-event-id", "evt_ooo_paid_1")
+      .send(paidPayload);
+    expect(paidRes.status).toBe(200);
+
+    // 3) Status & list routes reflect CAPTURED + FULFILLED
+    const statusRes = await request(app)
+      .get(API_ROUTES.payments.statusById(payment.id))
+      .set("Cookie", cookieHeader(cookies));
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.status).toBe("CAPTURED");
+    expect(statusRes.body.data.fulfillmentStatus).toBe("FULFILLED");
+
+    const listRes = await request(app)
+      .get(API_ROUTES.payments.list)
+      .set("Cookie", cookieHeader(cookies));
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.payments).toHaveLength(1);
+
+    const wallet = await CreditWalletModel.findOne({ userId }).lean();
+    expect(wallet?.availableCredits).toBe(100 + proPlan!.credits);
+
+    // 4) Out-of-order payment.authorized arriving AFTER CAPTURED must NOT downgrade status
+    const lateAuthPayload = JSON.stringify({
+      event: "payment.authorized",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_ooo_1",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "authorized"
+          }
+        }
+      }
+    });
+    const lateAuthRes = await request(app)
+      .post(API_ROUTES.webhooks.razorpay)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(lateAuthPayload))
+      .set("x-razorpay-event-id", "evt_ooo_late_auth")
+      .send(lateAuthPayload);
+    expect(lateAuthRes.status).toBe(200);
+    const afterLateAuth = await PaymentModel.findById(payment.id).lean();
+    expect(afterLateAuth?.status).toBe("CAPTURED");
+
+    // 5) Conflicting payment ID on already-fulfilled order must NOT re-fulfill or double-credit
+    const conflictPayload = JSON.stringify({
+      event: "payment.captured",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_conflict_999",
+            order_id: razorpayOrderId,
+            amount: proPlan!.priceInPaise,
+            currency: proPlan!.currency,
+            status: "captured",
+            captured: true
+          }
+        }
+      }
+    });
+    const conflictRes = await request(app)
+      .post(API_ROUTES.webhooks.razorpay)
+      .set("Content-Type", "application/json")
+      .set("x-razorpay-signature", signWebhook(conflictPayload))
+      .set("x-razorpay-event-id", "evt_ooo_conflict")
+      .send(conflictPayload);
+    expect(conflictRes.status).toBe(200);
+    const walletAfterConflict = await CreditWalletModel.findOne({ userId }).lean();
+    expect(walletAfterConflict?.availableCredits).toBe(100 + proPlan!.credits);
+
+    // 6) EXPIRED order cannot be fulfilled via checkout verification
+    const expiredOrder = await PaymentModel.create({
+      userId,
+      planId: proPlan!._id,
+      internalOrderId: "ord_expired_test",
+      razorpayOrderId: "order_expired_test",
+      amountInPaise: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "EXPIRED",
+      fulfillmentStatus: "NOT_STARTED",
+      idempotencyKey: "idem-expired-test",
+      planSnapshot: {
+        slug: proPlan!.slug,
+        name: proPlan!.name,
+        priceInPaise: proPlan!.priceInPaise,
+        currency: proPlan!.currency,
+        credits: proPlan!.credits,
+        durationDays: proPlan!.durationDays
+      }
+    });
+    mockPaymentsById.set("pay_for_expired", {
+      id: "pay_for_expired",
+      order_id: expiredOrder.razorpayOrderId,
+      amount: proPlan!.priceInPaise,
+      currency: proPlan!.currency,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0
+    });
+    const expiredVerifyRes = await request(app)
+      .post(API_ROUTES.payments.verify)
+      .set("Origin", "http://localhost:5173")
+      .set("Cookie", cookieHeader(cookies))
+      .set("x-csrf-token", cookies.xzy_csrf!)
+      .send({
+        razorpay_order_id: expiredOrder.razorpayOrderId,
+        razorpay_payment_id: "pay_for_expired",
+        razorpay_signature: signCheckout(expiredOrder.razorpayOrderId, "pay_for_expired")
+      });
+    expect(expiredVerifyRes.status).toBe(409);
+  });
 });

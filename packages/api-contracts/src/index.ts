@@ -70,8 +70,13 @@ export const API_ROUTES = {
     orders: `${API_V1_PREFIX}/payments/orders`,
     verify: `${API_V1_PREFIX}/payments/verify`,
     webhook: `${API_V1_PREFIX}/payments/webhook`,
+    list: `${API_V1_PREFIX}/payments`,
     history: `${API_V1_PREFIX}/payments/history`,
-    byId: (paymentId: string) => `${API_V1_PREFIX}/payments/${paymentId}`
+    byId: (paymentId: string) => `${API_V1_PREFIX}/payments/${paymentId}`,
+    statusById: (paymentId: string) => `${API_V1_PREFIX}/payments/${paymentId}/status`
+  },
+  webhooks: {
+    razorpay: `${API_V1_PREFIX}/webhooks/razorpay`
   },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,

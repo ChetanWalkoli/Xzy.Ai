@@ -46,7 +46,13 @@ export function createPaymentsRouter(
     validateBody(verifyPaymentSchema),
     asyncHandler(controller.verifyCheckout)
   );
+  router.get("/", asyncHandler(controller.listHistory));
   router.get("/history", asyncHandler(controller.listHistory));
+  router.get(
+    "/:paymentId/status",
+    validateParams(paymentIdParamSchema),
+    asyncHandler(controller.getStatusById)
+  );
   router.get(
     "/:paymentId",
     validateParams(paymentIdParamSchema),
