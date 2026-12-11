@@ -36,5 +36,10 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Start MongoDB replica set
+        run: |
+          docker compose up -d mongo
+          docker compose run --rm mongo-init
+
       - name: Run unit tests
         run: pnpm test
