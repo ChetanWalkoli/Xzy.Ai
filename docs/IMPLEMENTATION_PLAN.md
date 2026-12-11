@@ -113,15 +113,15 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 
 ---
 
-## Phase 7 — Admin Dashboard & Analytics
-- **Objective:** Provide authorized operational, financial, and AI cost controls for administrators.
+## Phase 7 — Admin Dashboard & Analytics (Completed)
+- **Objective:** Provide authorized operational, financial, and AI usage controls for administrators.
 - **Dependencies:** Phases 3–6.
-- **Tasks:**
-  - Implement `AuditLogs` model and audit middleware/helper.
-  - Build `/api/v1/admin/*` endpoints (overview KPIs, analytics, user search/suspend, plan CRUD, credit adjustments, payment/refund/webhook monitoring, AI job/config/prompt management).
-  - Build Admin UI in `apps/web` behind `admin` role guard.
-- **Tests:** RBAC `403` tests for non-admins, `AuditLog` creation verification on every admin mutation, revenue net-of-refunds calculation unit tests.
-- **DoD:** Admins can manage users, plans, credits, payments, and AI configs with full audit trails.
+- **Tasks Completed:**
+  - Added read-optimizing indexes on `AuditLogModel` and `HumanizationJobModel`.
+  - Implemented `/api/v1/admin/overview`, `/api/v1/admin/analytics`, `/api/v1/admin/users`, `/api/v1/admin/users/:userId`, `/api/v1/admin/users/:userId/status`, `/api/v1/admin/jobs`, and `/api/v1/admin/audit-logs` behind `requireAuth` + `requireRole("admin")` + mandatory TOTP MFA, alongside existing `/admin/plans`, `/admin/credits/adjust`, `/admin/payments`, and `/admin/webhook-events`.
+  - Built role/MFA-guarded Admin Console in `apps/web` (`AdminLayout`, `/admin`, `/admin/users`, `/admin/plans`, `/admin/payments`, `/admin/jobs`, `/admin/audit-logs`).
+- **Tests:** `admin-dashboard.integration.test.ts` (real MongoDB `rs0` RBAC/MFA, analytics accuracy, user suspension + session revocation, audit logs) + Playwright E2E (`e2e/admin.spec.ts`).
+- **DoD:** Admins with verified TOTP MFA can monitor platform KPIs/analytics, manage users/plans/credits, inspect payments/webhooks/AI jobs, and audit all mutations. (`AIConfigurations` excluded per Phase 7 scope; monetary AI cost marked unavailable.)
 
 ---
 

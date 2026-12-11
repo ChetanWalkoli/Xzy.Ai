@@ -41,7 +41,7 @@ export function ProtectedRoute({
   }
 
   if (requiredRole && data.user.role !== requiredRole) {
-    return <Navigate to="/security" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   if (data.user.role === "admin" && data.mfaPending && !allowMfaPending) {

@@ -88,12 +88,19 @@ export const API_ROUTES = {
   },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
+    overview: `${API_V1_PREFIX}/admin/overview`,
+    analytics: `${API_V1_PREFIX}/admin/analytics`,
+    users: `${API_V1_PREFIX}/admin/users`,
+    userById: (userId: string) => `${API_V1_PREFIX}/admin/users/${userId}`,
+    userStatus: (userId: string) => `${API_V1_PREFIX}/admin/users/${userId}/status`,
     plans: `${API_V1_PREFIX}/admin/plans`,
     planById: (planId: string) => `${API_V1_PREFIX}/admin/plans/${planId}`,
     creditsAdjust: `${API_V1_PREFIX}/admin/credits/adjust`,
     payments: `${API_V1_PREFIX}/admin/payments`,
     paymentById: (paymentId: string) => `${API_V1_PREFIX}/admin/payments/${paymentId}`,
-    webhookEvents: `${API_V1_PREFIX}/admin/webhook-events`
+    webhookEvents: `${API_V1_PREFIX}/admin/webhook-events`,
+    jobs: `${API_V1_PREFIX}/admin/jobs`,
+    auditLogs: `${API_V1_PREFIX}/admin/audit-logs`
   }
 } as const;
 

@@ -1,5 +1,8 @@
 import mongoose, { type ClientSession } from "mongoose";
 
+export { mongoose };
+export { Types } from "mongoose";
+
 export * from "./models/user.model.js";
 export * from "./models/session.model.js";
 export * from "./models/plan.model.js";

@@ -144,7 +144,7 @@ export function SecurityPage() {
           )}
           {profileMutation.isError && (
             <div className={styles.alertError} role="alert" style={{ marginBottom: "12px" }}>
-              {profileMutation.error instanceof ApiClientError
+              {profileMutation.error instanceof Error
                 ? profileMutation.error.message
                 : "Could not update profile."}
             </div>

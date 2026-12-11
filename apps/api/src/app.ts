@@ -14,6 +14,8 @@ import { AuthController, type CookieConfig } from "./modules/auth/auth.controlle
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { createUsersRouter } from "./modules/users/users.routes.js";
+import { AdminService } from "./modules/admin/admin.service.js";
+import { AdminController } from "./modules/admin/admin.controller.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
 import { CreditsService } from "./modules/credits/credits.service.js";
 import { CreditsController } from "./modules/credits/credits.controller.js";
@@ -180,9 +182,12 @@ export function createApp(options: CreateAppOptions): Express {
     createDocumentsRouter(documentsController, options.rateLimitStore)
   );
   app.use(`${API_V1_PREFIX}/dashboard`, createDashboardRouter(dashboardController));
+  const adminService = new AdminService();
+  const adminController = new AdminController(adminService);
+
   app.use(
     `${API_V1_PREFIX}/admin`,
-    createAdminRouter(plansController, creditsController, paymentsController)
+    createAdminRouter(plansController, creditsController, paymentsController, adminController)
   );
 
   app.use((_req: Request, res: Response) => {

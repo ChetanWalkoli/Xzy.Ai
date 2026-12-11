@@ -297,3 +297,46 @@ export const documentListQuerySchema = paginationQuerySchema.extend({
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
 export type UpdateDocumentInput = z.infer<typeof updateDocumentSchema>;
 export type DocumentListQuery = z.infer<typeof documentListQuerySchema>;
+
+export const adminAnalyticsQuerySchema = z.object({
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
+  granularity: z.enum(["day", "week", "month"]).default("day")
+});
+
+export const adminUsersQuerySchema = paginationQuerySchema.extend({
+  search: z.string().trim().max(120).optional(),
+  status: z.enum(["active", "suspended", "pending_deletion", "anonymized"]).optional(),
+  role: z.enum(["user", "admin"]).optional()
+});
+
+export const adminUserIdParamSchema = z.object({
+  userId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid user ID")
+});
+
+export const adminUpdateUserStatusSchema = z.object({
+  status: z.enum(["active", "suspended"]),
+  reason: z.string().trim().min(3, "Reason must be at least 3 characters").max(500)
+});
+
+export const adminJobsQuerySchema = paginationQuerySchema.extend({
+  status: z
+    .enum(["PENDING", "QUEUED", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED"])
+    .optional(),
+  provider: z.string().trim().max(60).optional(),
+  search: z.string().trim().max(120).optional()
+});
+
+export const adminAuditLogsQuerySchema = paginationQuerySchema.extend({
+  action: z.string().trim().max(120).optional(),
+  targetType: z.string().trim().max(60).optional(),
+  actorId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid actor ID").optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional()
+});
+
+export type AdminAnalyticsQuery = z.infer<typeof adminAnalyticsQuerySchema>;
+export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>;
+export type AdminUpdateUserStatusInput = z.infer<typeof adminUpdateUserStatusSchema>;
+export type AdminJobsQuery = z.infer<typeof adminJobsQuerySchema>;
+export type AdminAuditLogsQuery = z.infer<typeof adminAuditLogsQuerySchema>;

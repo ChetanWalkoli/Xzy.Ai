@@ -27,6 +27,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Validate Docker Compose config
+        run: docker compose config --quiet
+
       - name: Build shared packages & apps
         run: pnpm build
 
@@ -36,5 +39,23 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Run unit tests
+      - name: Start MongoDB replica set (rs0) for tests
+        run: |
+          docker compose up -d mongo
+          docker compose up mongo-init
+          for i in $(seq 1 30); do
+            if docker exec xzy-mongo mongosh --port 27018 --quiet --eval "if (!db.hello().isWritablePrimary) quit(1)"; then
+              echo "MongoDB rs0 primary ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Timed out waiting for MongoDB rs0 primary."
+          exit 1
+
+      - name: Run unit and integration tests
         run: pnpm test
+
+      - name: Stop test containers
+        if: always()
+        run: docker compose down -v

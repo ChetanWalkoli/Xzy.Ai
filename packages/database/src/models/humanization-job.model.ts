@@ -95,6 +95,8 @@ humanizationJobSchema.index({ jobId: 1 }, { unique: true });
 humanizationJobSchema.index({ userId: 1, idempotencyKey: 1 }, { unique: true });
 humanizationJobSchema.index({ userId: 1, createdAt: -1 });
 humanizationJobSchema.index({ userId: 1, status: 1, createdAt: -1 });
+humanizationJobSchema.index({ createdAt: -1 });
+humanizationJobSchema.index({ status: 1, createdAt: -1 });
 humanizationJobSchema.index({ status: 1, createdAt: 1 });
 humanizationJobSchema.index(
   { expiresAt: 1 },

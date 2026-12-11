@@ -339,3 +339,140 @@ export interface DashboardOverviewDto {
   recentJobs: HumanizationJobDto[];
   recentPayments: PaymentDto[];
 }
+
+export interface AdminRevenueByCurrencyDto {
+  currency: string;
+  grossCapturedInMinorUnits: number;
+  fulfilledInMinorUnits: number;
+  refundedInMinorUnits: number;
+  netInMinorUnits: number;
+  capturedCount: number;
+  fulfilledCount: number;
+  refundCount: number;
+}
+
+export interface AdminOverviewDto {
+  users: {
+    total: number;
+    active: number;
+    suspended: number;
+    verified: number;
+    admins: number;
+  };
+  plans: {
+    activeUserPlans: number;
+    activePaidPlans: number;
+    activeFreePlans: number;
+  };
+  payments: {
+    byCurrency: AdminRevenueByCurrencyDto[];
+    pendingOrAuthorizedCount: number;
+    failedCount: number;
+  };
+  credits: {
+    availablePlanCredits: number;
+    availablePromoCredits: number;
+    reservedCredits: number;
+    lifetimeConsumed: number;
+    expiredCredits: number;
+  };
+  jobs: {
+    total: number;
+    completed: number;
+    failed: number;
+    queuedOrProcessing: number;
+    failureRatePercent: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    avgProcessingDurationMs: number | null;
+  };
+  aiCost: {
+    available: boolean;
+    note: string;
+  };
+  operational: {
+    failedWebhooksCount: number;
+    staleActiveReservationsCount: number;
+  };
+}
+
+export interface AdminAnalyticsPointDto {
+  period: string;
+  newUsers: number;
+  capturedPaymentsCount: number;
+  fulfilledPaymentsCount: number;
+  grossCapturedInMinorUnits: number;
+  refundedInMinorUnits: number;
+  netRevenueInMinorUnits: number;
+  jobsTotal: number;
+  jobsCompleted: number;
+  jobsFailed: number;
+  creditsConsumed: number;
+  creditsExpired: number;
+}
+
+export interface AdminAnalyticsDto {
+  from: string;
+  to: string;
+  granularity: "day" | "week" | "month";
+  currencyNote: string;
+  series: AdminAnalyticsPointDto[];
+}
+
+export interface AdminUserListItemDto {
+  id: string;
+  name: string;
+  email: string | null;
+  role: UserRole;
+  status: UserStatus;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  activePlanName: string | null;
+  activePlanSlug: string | null;
+  availableCredits: number;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserDetailDto {
+  user: AuthUserDto & { lastLoginAt: string | null };
+  wallet: CreditWalletDto | null;
+  activePlan: UserPlanDto | null;
+  recentPlans: UserPlanDto[];
+  recentPayments: PaymentDto[];
+  recentJobs: HumanizationJobDto[];
+  activeSessionsCount: number;
+}
+
+export interface AdminJobItemDto {
+  jobId: string;
+  userId: string;
+  userEmail: string | null;
+  status: HumanizationJobStatus;
+  inputWordCount: number;
+  creditsRequired: number;
+  provider: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  processingDurationMs: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  failedAt: string | null;
+}
+
+export interface AuditLogDto {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorRole: "user" | "admin" | "system";
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  ipAddress: string | null;
+  createdAt: string;
+}

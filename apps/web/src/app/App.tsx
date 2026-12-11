@@ -15,6 +15,12 @@ import { HumanizerPage } from "../features/humanizer/HumanizerPage";
 import { HumanizationHistoryPage } from "../features/humanizer/HumanizationHistoryPage";
 import { DashboardOverviewPage } from "../features/dashboard/DashboardOverviewPage";
 import { DocumentsPage } from "../features/dashboard/DocumentsPage";
+import { AdminOverviewPage } from "../features/admin/AdminOverviewPage";
+import { AdminUsersPage } from "../features/admin/AdminUsersPage";
+import { AdminPlansPage } from "../features/admin/AdminPlansPage";
+import { AdminPaymentsPage } from "../features/admin/AdminPaymentsPage";
+import { AdminJobsPage } from "../features/admin/AdminJobsPage";
+import { AdminAuditLogsPage } from "../features/admin/AdminAuditLogsPage";
 
 const queryClient = new QueryClient();
 
@@ -99,6 +105,54 @@ export function App() {
             element={
               <ProtectedRoute requiredRole="admin" allowMfaPending>
                 <AdminMfaPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminOverviewPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/users"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminUsersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/plans"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminPlansPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/payments"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminPaymentsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/jobs"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminJobsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/audit-logs"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminAuditLogsPage />
               </ProtectedRoute>
             }
           />

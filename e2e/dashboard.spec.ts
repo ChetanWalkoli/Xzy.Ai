@@ -62,7 +62,10 @@ test.describe("Phase 6 User Dashboard, Documents & Responsive Layout E2E", () =>
       });
     });
 
-    await page.getByRole("link", { name: "My Documents" }).click();
+    await page
+      .getByRole("navigation", { name: "Workspace" })
+      .getByRole("link", { name: "My Documents" })
+      .click();
     await expect(page).toHaveURL(/\/documents$/);
     await expect(page.getByText("E2E Saved Draft")).toBeVisible();
 
