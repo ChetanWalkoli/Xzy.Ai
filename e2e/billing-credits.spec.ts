@@ -30,7 +30,7 @@ test("pricing, registration free-plan grant, credits ledger, and billing page fl
   await expect(page).toHaveURL(/\/security$/);
 
   // 3. Navigate to Credits page and verify 100 initial credits + PLAN_GRANT ledger entry
-  await page.getByRole("link", { name: "Credits" }).click();
+  await page.getByRole("link", { name: "Credits", exact: true }).click();
   await expect(page).toHaveURL(/\/credits$/);
   await expect(page.getByText("Credit Wallet & Ledger")).toBeVisible();
   await expect(page.getByText("PLAN_GRANT")).toBeVisible();

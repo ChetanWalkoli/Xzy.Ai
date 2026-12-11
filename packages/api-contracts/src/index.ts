@@ -78,6 +78,14 @@ export const API_ROUTES = {
   webhooks: {
     razorpay: `${API_V1_PREFIX}/webhooks/razorpay`
   },
+  dashboard: {
+    overview: `${API_V1_PREFIX}/dashboard/overview`
+  },
+  documents: {
+    list: `${API_V1_PREFIX}/documents`,
+    create: `${API_V1_PREFIX}/documents`,
+    byId: (documentId: string) => `${API_V1_PREFIX}/documents/${documentId}`
+  },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
     plans: `${API_V1_PREFIX}/admin/plans`,

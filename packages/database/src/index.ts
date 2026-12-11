@@ -14,6 +14,7 @@ export * from "./models/humanization-result.model.js";
 export * from "./models/outbox-event.model.js";
 export * from "./models/payment.model.js";
 export * from "./models/webhook-event.model.js";
+export * from "./models/document.model.js";
 export * from "./services/credits.service.js";
 export * from "./services/credit-migration.js";
 

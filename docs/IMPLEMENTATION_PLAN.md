@@ -100,11 +100,15 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 
 ---
 
-## Phase 6 — User Dashboard & Design System Polish
+## Phase 6 — User Dashboard & Design System Polish (Completed)
 - **Objective:** Deliver the complete, responsive user SaaS dashboard using `DESIGN_SYSTEM.md`.
 - **Dependencies:** Phases 2–5.
-- **Tasks:** Implement SCSS token system (light/dark themes), responsive sidebar/mobile nav, Overview, My Documents, Usage & Credits ledger, Subscription/Plan status, Payment history, and Profile/Security/Sessions settings.
-- **Tests:** Vitest component tests + Playwright E2E covering onboarding, humanization, document save/delete, and session revocation across desktop & mobile viewports.
+- **Tasks Completed:**
+  - Implemented light/dark CSS custom property tokens (`apps/web/src/styles/globals.scss`) and Zustand UI store (`ui.store.ts`).
+  - Implemented `DashboardLayout` (`240px` sidebar, `< 768px` mobile drawer, live credits pill, theme toggle, sign-out).
+  - Added `DocumentModel`, `/api/v1/documents/*` CRUD, and `/api/v1/dashboard/overview`.
+  - Built `/dashboard` (`DashboardOverviewPage`), `/documents` (`DocumentsPage` with delete confirmation modal), "Save as Document" in `HumanizerPage`, and Profile display-name editing in `SecurityPage` (`/security` & `/settings`).
+- **Tests:** Vitest (`dashboard-documents.integration.test.ts`, `@xzy/web` component tests) + Playwright E2E (`e2e/dashboard.spec.ts` covering desktop & `390x844` mobile drawer).
 - **DoD:** All user dashboard routes responsive, accessible (keyboard/ARIA), and backed by live APIs.
 
 ---

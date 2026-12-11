@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { CreditTransactionType } from "@xzy/shared-types";
+import { DashboardLayout } from "../../components/DashboardLayout";
 import { billingApi } from "./billing.api";
 import authStyles from "../auth/AuthLayout.module.scss";
 import styles from "./BillingPages.module.scss";
@@ -28,31 +28,8 @@ export function CreditsPage() {
   const wallet = summaryQuery.data?.wallet;
 
   return (
-    <div className={authStyles.page}>
-      <header className={authStyles.topbar}>
-        <Link to="/security" className={authStyles.brand}>
-          xzy.ai
-        </Link>
-        <nav className={authStyles.navLinks}>
-          <Link to="/humanizer" className={authStyles.navLink}>
-            Humanizer
-          </Link>
-          <Link to="/pricing" className={authStyles.navLink}>
-            Pricing
-          </Link>
-          <Link to="/credits" className={authStyles.navLink}>
-            Credits
-          </Link>
-          <Link to="/billing" className={authStyles.navLink}>
-            Billing
-          </Link>
-          <Link to="/security" className={authStyles.navLink}>
-            Security
-          </Link>
-        </nav>
-      </header>
-
-      <main className={styles.container}>
+    <DashboardLayout title="Credits & Usage">
+      <div className={styles.container} style={{ padding: 0 }}>
         <div className={styles.header}>
           <div>
             <h1 className={styles.title}>Credit Wallet &amp; Ledger</h1>
@@ -188,7 +165,7 @@ export function CreditsPage() {
             </button>
           </div>
         </section>
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

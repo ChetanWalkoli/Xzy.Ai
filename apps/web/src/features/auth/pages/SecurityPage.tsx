@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { changePasswordSchema } from "@xzy/validation";
+import { DashboardLayout } from "../../../components/DashboardLayout";
 import { ApiClientError } from "../../../lib/api-client";
+import { dashboardApi } from "../../dashboard/dashboard.api";
 import { authApi } from "../auth.api";
 import styles from "../AuthLayout.module.scss";
 
@@ -10,6 +12,8 @@ export function SecurityPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const [profileName, setProfileName] = useState("");
+  const [profileSaved, setProfileSaved] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -19,13 +23,19 @@ export function SecurityPage() {
   const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const sessionsQuery = useQuery({ queryKey: ["auth", "sessions"], queryFn: authApi.listSessions });
 
+  useEffect(() => {
+    if (meQuery.data?.user.name) {
+      setProfileName(meQuery.data.user.name);
+    }
+  }, [meQuery.data?.user.name]);
+
   const resendMutation = useMutation({ mutationFn: authApi.resendVerification });
 
-  const logoutMutation = useMutation({
-    mutationFn: authApi.logout,
+  const profileMutation = useMutation({
+    mutationFn: (name: string) => dashboardApi.updateProfile(name),
     onSuccess: async () => {
-      queryClient.clear();
-      navigate("/login", { replace: true });
+      setProfileSaved(true);
+      await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
     }
   });
 
@@ -80,50 +90,65 @@ export function SecurityPage() {
   const user = meQuery.data?.user;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.topbar}>
-        <Link to="/security" className={styles.brand}>
-          xzy.ai
-        </Link>
-        <nav className={styles.navLinks}>
-          <Link to="/humanizer" className={styles.navLink}>
-            Humanizer
-          </Link>
-          <Link to="/humanizer/history" className={styles.navLink}>
-            History
-          </Link>
-          <Link to="/pricing" className={styles.navLink}>
-            Pricing
-          </Link>
-          <Link to="/credits" className={styles.navLink}>
-            Credits
-          </Link>
-          <Link to="/billing" className={styles.navLink}>
-            Billing
-          </Link>
-          {user?.role === "admin" && (
-            <Link to="/admin/mfa" className={styles.navLink}>
-              Admin MFA
-            </Link>
-          )}
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => logoutMutation.mutate()}
-            disabled={logoutMutation.isPending}
-          >
-            Sign out
-          </button>
-        </nav>
-      </header>
-
-      <main className={styles.wideCard}>
+    <DashboardLayout title="Account, Profile & Security">
+      <div className={styles.wideCard} style={{ padding: 0 }}>
         <section className={styles.panel}>
           <h1 className={styles.title}>Account &amp; Security</h1>
           <p className={styles.subtitle}>
             Signed in as <strong>{user?.name}</strong> ({user?.email}) · Role:{" "}
             <span className={styles.mono}>{user?.role}</span>
+            {user?.role === "admin" && (
+              <>
+                {" · "}
+                <Link to="/admin/mfa" className={styles.link}>
+                  Admin MFA
+                </Link>
+              </>
+            )}
           </p>
+
+          <form
+            style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap", alignItems: "flex-end" }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setProfileSaved(false);
+              if (profileName.trim().length >= 2) {
+                profileMutation.mutate(profileName.trim());
+              }
+            }}
+          >
+            <div style={{ flex: 1, minWidth: "220px" }}>
+              <label className={styles.label} htmlFor="profile-name">
+                Display name
+              </label>
+              <input
+                id="profile-name"
+                className={styles.input}
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+              />
+            </div>
+            <button
+              type="submit"
+              className={styles.secondaryButton}
+              style={{ width: "auto", padding: "0 14px", height: "40px" }}
+              disabled={profileMutation.isPending}
+            >
+              {profileMutation.isPending ? "Saving..." : "Save profile"}
+            </button>
+          </form>
+          {profileSaved && (
+            <div className={styles.alertSuccess} role="status" style={{ marginBottom: "12px" }}>
+              Profile updated.
+            </div>
+          )}
+          {profileMutation.isError && (
+            <div className={styles.alertError} role="alert" style={{ marginBottom: "12px" }}>
+              {profileMutation.error instanceof ApiClientError
+                ? profileMutation.error.message
+                : "Could not update profile."}
+            </div>
+          )}
 
           {user && !user.emailVerified && (
             <div className={styles.alertError} role="status">
@@ -260,7 +285,7 @@ export function SecurityPage() {
             </div>
           ))}
         </section>
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

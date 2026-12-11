@@ -3,10 +3,12 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { HumanizationJobStatus } from "@xzy/shared-types";
 import { calculateCreditsFromWords, countWords } from "@xzy/validation";
+import { DashboardLayout } from "../../components/DashboardLayout";
 import { ApiClientError } from "../../lib/api-client";
 import { useHumanizerStore } from "../../stores/humanizer.store";
 import { authApi } from "../auth/auth.api";
 import { billingApi } from "../billing/billing.api";
+import { dashboardApi } from "../dashboard/dashboard.api";
 import { humanizerApi } from "./humanizer.api";
 import { TipTapEditor } from "./TipTapEditor";
 import authStyles from "../auth/AuthLayout.module.scss";
@@ -22,6 +24,25 @@ export function HumanizerPage() {
   const [editableOutput, setEditableOutput] = useState("");
   const [copied, setCopied] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
+  const [docTitle, setDocTitle] = useState("");
+  const [docSavedMsg, setDocSavedMsg] = useState<string | null>(null);
+
+  const saveDocMutation = useMutation({
+    mutationFn: () =>
+      dashboardApi.createDocument({
+        title: docTitle.trim() || `Humanized Draft (${new Date().toLocaleDateString()})`,
+        originalText: resultQuery.data?.result.originalText ?? draftText,
+        humanizedText: editableOutput,
+        settings,
+        sourceJobId: job?.jobId
+      }),
+    onSuccess: async () => {
+      setDocTitle("");
+      setDocSavedMsg("Saved to My Documents.");
+      await queryClient.invalidateQueries({ queryKey: ["documents"] });
+      await queryClient.invalidateQueries({ queryKey: ["dashboard", "overview"] });
+    }
+  });
 
   const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const summaryQuery = useQuery({
@@ -115,31 +136,8 @@ export function HumanizerPage() {
   }
 
   return (
-    <div className={authStyles.page}>
-      <header className={authStyles.topbar}>
-        <Link to="/humanizer" className={authStyles.brand}>
-          xzy.ai
-        </Link>
-        <nav className={authStyles.navLinks}>
-          <Link to="/humanizer" className={authStyles.navLink}>
-            Humanizer
-          </Link>
-          <Link to="/humanizer/history" className={authStyles.navLink}>
-            History
-          </Link>
-          <Link to="/credits" className={authStyles.navLink}>
-            Credits ({availableCredits})
-          </Link>
-          <Link to="/billing" className={authStyles.navLink}>
-            Billing
-          </Link>
-          <Link to="/security" className={authStyles.navLink}>
-            Security
-          </Link>
-        </nav>
-      </header>
-
-      <main className={styles.container}>
+    <DashboardLayout title="AI Humanizer">
+      <div className={styles.container} style={{ padding: 0 }}>
         <div className={styles.headerRow}>
           <div>
             <h1 className={authStyles.title} style={{ margin: 0 }}>
@@ -373,12 +371,47 @@ export function HumanizerPage() {
                     className={authStyles.secondaryButton}
                     onClick={() => {
                       setEditableOutput("");
+                      setDocSavedMsg(null);
                       setActiveJobId(null);
                     }}
                   >
                     Clear Result
                   </button>
                 </div>
+
+                <form
+                  style={{ display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setDocSavedMsg(null);
+                    saveDocMutation.mutate();
+                  }}
+                >
+                  <input
+                    aria-label="Document title"
+                    className={authStyles.input}
+                    style={{ flex: 1, minWidth: "180px" }}
+                    placeholder="Document title (optional)"
+                    value={docTitle}
+                    onChange={(e) => setDocTitle(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className={authStyles.secondaryButton}
+                    style={{ width: "auto", padding: "0 14px" }}
+                    disabled={saveDocMutation.isPending}
+                  >
+                    {saveDocMutation.isPending ? "Saving..." : "Save as Document"}
+                  </button>
+                </form>
+                {docSavedMsg && (
+                  <div className={authStyles.alertSuccess} role="status" style={{ marginTop: "8px" }}>
+                    {docSavedMsg}{" "}
+                    <Link to="/documents" style={{ color: "inherit", fontWeight: 600 }}>
+                      View in My Documents
+                    </Link>
+                  </div>
+                )}
 
                 {showCompare && resultQuery.data && (
                   <div className={styles.compareBox}>
@@ -402,7 +435,7 @@ export function HumanizerPage() {
             )}
           </section>
         </div>
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

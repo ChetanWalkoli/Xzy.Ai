@@ -312,3 +312,30 @@ export interface WebhookEventDto {
   receivedAt: string;
   processedAt: string | null;
 }
+
+export interface SavedDocumentDto {
+  id: string;
+  title: string;
+  originalText: string;
+  humanizedText: string;
+  wordCount: number;
+  tone: HumanizationTone;
+  style: HumanizationStyle;
+  strength: HumanizationStrength;
+  sourceJobId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DashboardOverviewDto {
+  wallet: CreditWalletDto;
+  activePlan: UserPlanDto | null;
+  stats: {
+    totalJobs: number;
+    completedJobs: number;
+    totalDocuments: number;
+    totalWordsHumanized: number;
+  };
+  recentJobs: HumanizationJobDto[];
+  recentPayments: PaymentDto[];
+}

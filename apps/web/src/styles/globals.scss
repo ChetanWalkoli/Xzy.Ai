@@ -1,12 +1,29 @@
 :root {
   --bg-canvas: #f7f8fa;
   --bg-surface: #ffffff;
+  --bg-subtle: #f0f2f6;
   --text-primary: #17191d;
   --text-secondary: #717784;
   --accent-primary: #3478f6;
   --border-default: #e6e9ef;
   --status-success: #16865b;
+  --status-warning: #d58b27;
   --status-error: #d94b4b;
+  --font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0f1115;
+  --bg-surface: #161920;
+  --bg-subtle: #1e222b;
+  --text-primary: #f2f4f8;
+  --text-secondary: #9ca3af;
+  --accent-primary: #4c8dff;
+  --border-default: #272c36;
+  --status-success: #22a874;
+  --status-warning: #e59f3c;
+  --status-error: #eb6363;
 }
 
 * {
@@ -15,7 +32,12 @@
 
 body {
   margin: 0;
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }

@@ -34,7 +34,10 @@ function getCookie(name: string): string | null {
   return null;
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetchEnvelope<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<ApiSuccessResponse<T>> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
 
@@ -68,5 +71,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     );
   }
 
+  return json;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const json = await apiFetchEnvelope<T>(path, init);
   return json.data;
 }

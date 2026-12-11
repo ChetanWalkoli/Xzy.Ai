@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PaymentStatus } from "@xzy/shared-types";
+import { DashboardLayout } from "../../components/DashboardLayout";
 import { ApiClientError } from "../../lib/api-client";
 import { authApi } from "../auth/auth.api";
 import { billingApi } from "./billing.api";
@@ -48,31 +49,8 @@ export function BillingPage() {
   const emailVerified = meQuery.data?.user.emailVerified ?? false;
 
   return (
-    <div className={authStyles.page}>
-      <header className={authStyles.topbar}>
-        <Link to="/security" className={authStyles.brand}>
-          xzy.ai
-        </Link>
-        <nav className={authStyles.navLinks}>
-          <Link to="/humanizer" className={authStyles.navLink}>
-            Humanizer
-          </Link>
-          <Link to="/pricing" className={authStyles.navLink}>
-            Pricing
-          </Link>
-          <Link to="/credits" className={authStyles.navLink}>
-            Credits
-          </Link>
-          <Link to="/billing" className={authStyles.navLink}>
-            Billing
-          </Link>
-          <Link to="/security" className={authStyles.navLink}>
-            Security
-          </Link>
-        </nav>
-      </header>
-
-      <main className={styles.container}>
+    <DashboardLayout title="Billing & Plan">
+      <div className={styles.container} style={{ padding: 0 }}>
         <div>
           <h1 className={styles.title}>Billing &amp; Plan</h1>
           <p className={styles.subtitle}>
@@ -273,7 +251,7 @@ export function BillingPage() {
             </button>
           </div>
         </section>
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

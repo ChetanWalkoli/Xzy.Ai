@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { HumanizationJobStatus } from "@xzy/shared-types";
+import { DashboardLayout } from "../../components/DashboardLayout";
 import { useHumanizerStore } from "../../stores/humanizer.store";
 import { humanizerApi } from "./humanizer.api";
 import authStyles from "../auth/AuthLayout.module.scss";
@@ -33,31 +34,8 @@ export function HumanizationHistoryPage() {
   });
 
   return (
-    <div className={authStyles.page}>
-      <header className={authStyles.topbar}>
-        <Link to="/humanizer" className={authStyles.brand}>
-          xzy.ai
-        </Link>
-        <nav className={authStyles.navLinks}>
-          <Link to="/humanizer" className={authStyles.navLink}>
-            Humanizer
-          </Link>
-          <Link to="/humanizer/history" className={authStyles.navLink}>
-            History
-          </Link>
-          <Link to="/credits" className={authStyles.navLink}>
-            Credits
-          </Link>
-          <Link to="/billing" className={authStyles.navLink}>
-            Billing
-          </Link>
-          <Link to="/security" className={authStyles.navLink}>
-            Security
-          </Link>
-        </nav>
-      </header>
-
-      <main className={styles.container}>
+    <DashboardLayout title="Humanization History">
+      <div className={styles.container} style={{ padding: 0 }}>
         <div className={styles.headerRow}>
           <div>
             <h1 className={authStyles.title} style={{ margin: 0 }}>
@@ -202,7 +180,7 @@ export function HumanizationHistoryPage() {
             </div>
           </section>
         )}
-      </main>
-    </div>
+      </div>
+    </DashboardLayout>
   );
 }

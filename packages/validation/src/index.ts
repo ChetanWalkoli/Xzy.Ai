@@ -268,3 +268,32 @@ export type CreatePaymentOrderInput = z.infer<typeof createPaymentOrderSchema>;
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
 export type PaymentHistoryQuery = z.infer<typeof paymentHistoryQuerySchema>;
 export type AdminPaymentsQuery = z.infer<typeof adminPaymentsQuerySchema>;
+
+export const createDocumentSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(160),
+  originalText: z.string().trim().min(1, "Original text is required").max(50_000),
+  humanizedText: z.string().trim().min(1, "Humanized text is required").max(100_000),
+  settings: humanizationSettingsSchema.default({}),
+  sourceJobId: z.string().trim().min(4).max(128).optional()
+});
+
+export const updateDocumentSchema = z
+  .object({
+    title: z.string().trim().min(1, "Title is required").max(160).optional(),
+    humanizedText: z.string().trim().min(1).max(100_000).optional()
+  })
+  .refine((val) => val.title !== undefined || val.humanizedText !== undefined, {
+    message: "At least one field must be provided"
+  });
+
+export const documentIdParamSchema = z.object({
+  documentId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid document ID")
+});
+
+export const documentListQuerySchema = paginationQuerySchema.extend({
+  search: z.string().trim().max(120).optional()
+});
+
+export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
+export type UpdateDocumentInput = z.infer<typeof updateDocumentSchema>;
+export type DocumentListQuery = z.infer<typeof documentListQuerySchema>;

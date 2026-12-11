@@ -29,6 +29,12 @@ import { PaymentFulfillmentService } from "./modules/payments/payment-fulfillmen
 import { PaymentsService } from "./modules/payments/payments.service.js";
 import { PaymentsController } from "./modules/payments/payments.controller.js";
 import { createPaymentsRouter } from "./modules/payments/payments.routes.js";
+import { DocumentsService } from "./modules/documents/documents.service.js";
+import { DocumentsController } from "./modules/documents/documents.controller.js";
+import { createDocumentsRouter } from "./modules/documents/documents.routes.js";
+import { DashboardService } from "./modules/dashboard/dashboard.service.js";
+import { DashboardController } from "./modules/dashboard/dashboard.controller.js";
+import { createDashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
 import { AppError, asyncHandler } from "./utils/errors.js";
 
@@ -66,6 +72,10 @@ export function createApp(options: CreateAppOptions): Express {
   const fulfillmentService = new PaymentFulfillmentService(plansService);
   const paymentsService = new PaymentsService(razorpay, fulfillmentService);
   const paymentsController = new PaymentsController(paymentsService);
+  const documentsService = new DocumentsService();
+  const documentsController = new DocumentsController(documentsService);
+  const dashboardService = new DashboardService(creditsService);
+  const dashboardController = new DashboardController(dashboardService);
 
   app.use(helmet());
   app.use(
@@ -165,6 +175,11 @@ export function createApp(options: CreateAppOptions): Express {
     `${API_V1_PREFIX}/payments`,
     createPaymentsRouter(paymentsController, options.rateLimitStore)
   );
+  app.use(
+    `${API_V1_PREFIX}/documents`,
+    createDocumentsRouter(documentsController, options.rateLimitStore)
+  );
+  app.use(`${API_V1_PREFIX}/dashboard`, createDashboardRouter(dashboardController));
   app.use(
     `${API_V1_PREFIX}/admin`,
     createAdminRouter(plansController, creditsController, paymentsController)
