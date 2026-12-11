@@ -5,6 +5,7 @@ import { changePasswordSchema } from "@xzy/validation";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { ApiClientError } from "../../../lib/api-client";
 import { dashboardApi } from "../../dashboard/dashboard.api";
+import { notificationsApi } from "../../notifications/notifications.api";
 import { authApi } from "../auth.api";
 import styles from "../AuthLayout.module.scss";
 
@@ -19,9 +20,35 @@ export function SecurityPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwErrors, setPwErrors] = useState<Record<string, string>>({});
   const [pwSuccess, setPwSuccess] = useState(false);
+  const [prefSaved, setPrefSaved] = useState(false);
 
   const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const sessionsQuery = useQuery({ queryKey: ["auth", "sessions"], queryFn: authApi.listSessions });
+  const prefsQuery = useQuery({
+    queryKey: ["notifications", "preferences"],
+    queryFn: notificationsApi.getPreferences
+  });
+
+  const prefsMutation = useMutation({
+    mutationFn: notificationsApi.updatePreferences,
+    onMutate: (patch) => {
+      void queryClient.cancelQueries({ queryKey: ["notifications", "preferences"] });
+      const prev = queryClient.getQueryData(["notifications", "preferences"]);
+      if (prev && typeof prev === "object") {
+        queryClient.setQueryData(["notifications", "preferences"], { ...prev, ...patch });
+      }
+      return { prev };
+    },
+    onError: (_err, _patch, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(["notifications", "preferences"], context.prev);
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["notifications", "preferences"], updated);
+      setPrefSaved(true);
+    }
+  });
 
   useEffect(() => {
     if (meQuery.data?.user.name) {
@@ -167,6 +194,55 @@ export function SecurityPage() {
 
           {user?.emailVerified && (
             <div className={styles.alertSuccess}>Email address verified.</div>
+          )}
+        </section>
+
+        <section className={styles.panel}>
+          <h2 className={styles.title}>Notification preferences</h2>
+          <p className={styles.subtitle}>
+            Control optional product/billing notifications. Security alerts remain enabled.
+          </p>
+          {prefsQuery.data && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
+              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+                <input
+                  type="checkbox"
+                  checked={prefsQuery.data.inAppAll}
+                  onChange={(e) => {
+                    setPrefSaved(false);
+                    prefsMutation.mutate({ inAppAll: e.target.checked });
+                  }}
+                />
+                In-app notifications
+              </label>
+              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+                <input
+                  type="checkbox"
+                  checked={prefsQuery.data.emailBilling}
+                  onChange={(e) => {
+                    setPrefSaved(false);
+                    prefsMutation.mutate({ emailBilling: e.target.checked });
+                  }}
+                />
+                Billing &amp; plan expiry emails
+              </label>
+              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+                <input
+                  type="checkbox"
+                  checked={prefsQuery.data.emailProduct}
+                  onChange={(e) => {
+                    setPrefSaved(false);
+                    prefsMutation.mutate({ emailProduct: e.target.checked });
+                  }}
+                />
+                Product, credit &amp; support reply emails
+              </label>
+              {prefSaved && (
+                <div className={styles.alertSuccess} role="status">
+                  Preferences saved.
+                </div>
+              )}
+            </div>
           )}
         </section>
 

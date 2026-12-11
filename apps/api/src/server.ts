@@ -3,9 +3,11 @@ import { RazorpayHttpClient } from "@xzy/integrations";
 import {
   createEmailQueue,
   createHumanizationQueue,
+  createMaintenanceQueue,
   createRedisConnection,
   enqueueEmailJob,
   enqueueHumanizationJob,
+  enqueuePlanExpiryReminder,
   pingRedis
 } from "@xzy/queues";
 import { createApp } from "./app.js";
@@ -24,6 +26,7 @@ async function start(): Promise<void> {
 
   const emailQueue = createEmailQueue(redis);
   const humanizationQueue = createHumanizationQueue(redis);
+  const maintenanceQueue = createMaintenanceQueue(redis);
 
   const razorpay = new RazorpayHttpClient({
     keyId: env.RAZORPAY_KEY_ID,
@@ -58,6 +61,9 @@ async function start(): Promise<void> {
     },
     enqueueHumanization: async (payload) => {
       await enqueueHumanizationJob(humanizationQueue, payload);
+    },
+    enqueuePlanExpiry: async (payload, delayMs) => {
+      await enqueuePlanExpiryReminder(maintenanceQueue, payload, delayMs);
     },
     razorpay,
     healthDeps: {

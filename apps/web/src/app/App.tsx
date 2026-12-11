@@ -21,6 +21,11 @@ import { AdminPlansPage } from "../features/admin/AdminPlansPage";
 import { AdminPaymentsPage } from "../features/admin/AdminPaymentsPage";
 import { AdminJobsPage } from "../features/admin/AdminJobsPage";
 import { AdminAuditLogsPage } from "../features/admin/AdminAuditLogsPage";
+import { AdminSupportPage } from "../features/admin/AdminSupportPage";
+import { AdminSupportDetailPage } from "../features/admin/AdminSupportDetailPage";
+import { NotificationsPage } from "../features/notifications/NotificationsPage";
+import { SupportTicketsPage } from "../features/support/SupportTicketsPage";
+import { SupportTicketDetailPage } from "../features/support/SupportTicketDetailPage";
 
 const queryClient = new QueryClient();
 
@@ -57,6 +62,30 @@ export function App() {
             element={
               <ProtectedRoute>
                 <SecurityPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/notifications"
+            element={
+              <ProtectedRoute>
+                <NotificationsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/support"
+            element={
+              <ProtectedRoute>
+                <SupportTicketsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/support/:ticketId"
+            element={
+              <ProtectedRoute>
+                <SupportTicketDetailPage />
               </ProtectedRoute>
             }
           />
@@ -153,6 +182,22 @@ export function App() {
             element={
               <ProtectedRoute requiredRole="admin">
                 <AdminAuditLogsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/support"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminSupportPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/support/:ticketId"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminSupportDetailPage />
               </ProtectedRoute>
             }
           />

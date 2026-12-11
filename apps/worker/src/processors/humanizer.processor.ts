@@ -14,6 +14,8 @@ export interface HumanizerProcessorDeps {
   creditsService: CreditsService;
   maxRetries: number;
   timeoutMs: number;
+  onJobCompleted?: (ctx: { userId: string; jobId: string }) => Promise<void>;
+  onJobFailed?: (ctx: { userId: string; jobId: string; errorCode: string }) => Promise<void>;
 }
 
 function logStructured(data: Record<string, unknown>): void {
@@ -201,6 +203,19 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
         status: "COMPLETED"
       });
 
+      if (deps.onJobCompleted) {
+        try {
+          await deps.onJobCompleted({ userId, jobId });
+        } catch (notifyErr) {
+          logStructured({
+            event: "notification_hook_error",
+            jobId,
+            userId,
+            errorMessage: notifyErr instanceof Error ? notifyErr.message : String(notifyErr)
+          });
+        }
+      }
+
       return { status: "COMPLETED" };
     } catch (err) {
       const normalized =
@@ -271,6 +286,19 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
         httpStatus: normalized.httpStatus ?? null,
         providerErrorCode: normalized.providerErrorCode ?? null
       });
+
+      if (deps.onJobFailed) {
+        try {
+          await deps.onJobFailed({ userId, jobId, errorCode: normalized.code });
+        } catch (notifyErr) {
+          logStructured({
+            event: "notification_hook_error",
+            jobId,
+            userId,
+            errorMessage: notifyErr instanceof Error ? notifyErr.message : String(notifyErr)
+          });
+        }
+      }
 
       return { status: "FAILED" };
     }

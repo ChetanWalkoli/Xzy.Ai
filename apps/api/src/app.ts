@@ -6,7 +6,11 @@ import helmet from "helmet";
 import { API_ROUTES, API_V1_PREFIX } from "@xzy/api-contracts";
 import { CreditServiceError } from "@xzy/database";
 import { RazorpayHttpClient, type RazorpayGateway } from "@xzy/integrations";
-import type { EmailJobPayload, HumanizationJobPayload } from "@xzy/queues";
+import type {
+  EmailJobPayload,
+  HumanizationJobPayload,
+  PlanExpiryReminderPayload
+} from "@xzy/queues";
 import type { ApiErrorResponse, HealthStatusData } from "@xzy/shared-types";
 import { createCsrfMiddleware, createOriginValidationMiddleware } from "./middleware/csrf.js";
 import { type RateLimitStore } from "./middleware/rate-limit.js";
@@ -37,6 +41,12 @@ import { createDocumentsRouter } from "./modules/documents/documents.routes.js";
 import { DashboardService } from "./modules/dashboard/dashboard.service.js";
 import { DashboardController } from "./modules/dashboard/dashboard.controller.js";
 import { createDashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { NotificationsService } from "./modules/notifications/notifications.service.js";
+import { NotificationsController } from "./modules/notifications/notifications.controller.js";
+import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
+import { SupportService } from "./modules/support/support.service.js";
+import { SupportController } from "./modules/support/support.controller.js";
+import { createSupportRouter } from "./modules/support/support.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
 import { AppError, asyncHandler } from "./utils/errors.js";
 
@@ -56,6 +66,7 @@ export interface CreateAppOptions {
   rateLimitStore: RateLimitStore;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   enqueueHumanization?: (payload: HumanizationJobPayload) => Promise<void>;
+  enqueuePlanExpiry?: (payload: PlanExpiryReminderPayload, delayMs: number) => Promise<void>;
   razorpay?: RazorpayGateway;
   healthDeps: HealthDependencies;
   creditRolloverEnabled?: boolean;
@@ -71,7 +82,14 @@ export function createApp(options: CreateAppOptions): Express {
   const razorpay: RazorpayGateway =
     options.razorpay ??
     new RazorpayHttpClient({ keyId: "", keySecret: "", webhookSecret: "" });
-  const fulfillmentService = new PaymentFulfillmentService(plansService);
+  const notificationsService = new NotificationsService(
+    options.enqueueEmail,
+    options.enqueuePlanExpiry
+  );
+  const notificationsController = new NotificationsController(notificationsService);
+  const supportService = new SupportService(notificationsService);
+  const supportController = new SupportController(supportService);
+  const fulfillmentService = new PaymentFulfillmentService(plansService, notificationsService);
   const paymentsService = new PaymentsService(razorpay, fulfillmentService);
   const paymentsController = new PaymentsController(paymentsService);
   const documentsService = new DocumentsService();
@@ -153,9 +171,23 @@ export function createApp(options: CreateAppOptions): Express {
         await plansService.activateFreePlan(userId, "registration");
       } catch (err) {
         if (err instanceof AppError && err.code === "FREE_PLAN_UNAVAILABLE") {
-          return;
+          // continue to welcome notification
+        } else {
+          throw err;
         }
-        throw err;
+      }
+      try {
+        await notificationsService.emitNotification({
+          userId: userId.toString(),
+          type: "welcome",
+          title: "Welcome to xzy.ai",
+          message: "Your account is ready. Verify your email to start humanizing text.",
+          actionUrl: "/humanizer",
+          dedupeKey: `welcome:${userId.toString()}`,
+          preferenceCategory: "product"
+        });
+      } catch (err) {
+        console.error("[auth] welcome notification error:", err);
       }
     }
   });
@@ -182,12 +214,23 @@ export function createApp(options: CreateAppOptions): Express {
     createDocumentsRouter(documentsController, options.rateLimitStore)
   );
   app.use(`${API_V1_PREFIX}/dashboard`, createDashboardRouter(dashboardController));
+  app.use(`${API_V1_PREFIX}/notifications`, createNotificationsRouter(notificationsController));
+  app.use(
+    `${API_V1_PREFIX}/support`,
+    createSupportRouter(supportController, options.rateLimitStore)
+  );
   const adminService = new AdminService();
   const adminController = new AdminController(adminService);
 
   app.use(
     `${API_V1_PREFIX}/admin`,
-    createAdminRouter(plansController, creditsController, paymentsController, adminController)
+    createAdminRouter(
+      plansController,
+      creditsController,
+      paymentsController,
+      adminController,
+      supportController
+    )
   );
 
   app.use((_req: Request, res: Response) => {

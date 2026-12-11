@@ -36,7 +36,8 @@ const workerEnvSchema = z.object({
   CREDIT_ROLLOVER_ENABLED: z
     .enum(["true", "false"])
     .default("false")
-    .transform((v) => v === "true")
+    .transform((v) => v === "true"),
+  LOW_CREDITS_THRESHOLD: z.coerce.number().int().min(0).max(10000).default(10)
 });
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;

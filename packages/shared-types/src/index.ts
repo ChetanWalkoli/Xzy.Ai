@@ -476,3 +476,73 @@ export interface AuditLogDto {
   ipAddress: string | null;
   createdAt: string;
 }
+
+export interface NotificationPreferencesDto {
+  emailProduct: boolean;
+  emailBilling: boolean;
+  inAppAll: boolean;
+}
+
+export type NotificationType =
+  | "welcome"
+  | "payment_success"
+  | "payment_failed"
+  | "low_credits"
+  | "plan_expiring"
+  | "job_failed"
+  | "support_reply"
+  | "deletion_update";
+
+export interface NotificationDto {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export type SupportTicketCategory =
+  | "account"
+  | "payment"
+  | "subscription"
+  | "credits"
+  | "humanizer"
+  | "technical"
+  | "other";
+
+export type SupportTicketStatus =
+  | "open"
+  | "in_progress"
+  | "waiting_for_user"
+  | "resolved"
+  | "closed";
+
+export type SupportTicketPriority = "low" | "normal" | "high";
+
+export interface SupportTicketDto {
+  id: string;
+  userId: string;
+  userEmail?: string | null;
+  ticketNumber: string;
+  category: SupportTicketCategory;
+  subject: string;
+  status: SupportTicketStatus;
+  priority: SupportTicketPriority;
+  assignedAdminId: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportMessageDto {
+  id: string;
+  ticketId: string;
+  senderId: string;
+  senderRole: "user" | "admin";
+  body: string;
+  isInternalNote: boolean;
+  createdAt: string;
+}

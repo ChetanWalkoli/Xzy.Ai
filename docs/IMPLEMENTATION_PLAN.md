@@ -125,9 +125,16 @@ Phase 0 (Docs) -> Phase 1 (Monorepo & Docker rs0) -> Phase 2 (Auth & Email) -> P
 
 ---
 
-## Phase 8 — Notifications and Customer Support
+## Phase 8 — Notifications and Customer Support (Completed)
 - **Objective:** Implement in-app + email notifications and internal text-only support tickets.
 - **Dependencies:** Phase 2 (EmailService), Phase 7 (Admin UI).
+- **Tasks Completed:**
+  - Added `UserModel.notificationPreferences`, `NotificationModel` (with `dedupeKey` & 90-day TTL), `SupportTicketModel`, and `SupportMessageModel`.
+  - Extended `email-jobs` and `maintenance-jobs` BullMQ queues, HTML-escaped notification email templates, and worker hooks (`low_credits`, `job_failed`, `plan_expiring` 3-day delayed reminders).
+  - Implemented `/api/v1/notifications/*`, `/api/v1/support/*`, and MFA-protected `/api/v1/admin/support/*` with `isInternalNote` exclusion, ticket reopening rules, and `AuditLogModel` entries.
+  - Built `/notifications`, `/support`, `/support/:ticketId`, `/admin/support`, `/admin/support/:ticketId`, unread polling badge, and preference toggles in `apps/web`.
+- **Tests:** `notifications-support.integration.test.ts` (API & real MongoDB `rs0`), `notification.processor.test.ts` (worker), and Playwright E2E (`e2e/notifications-support.spec.ts`).
+- **DoD:** Users receive deduplicated in-app/email notifications, manage preferences, and use text-only support tickets; admins triage and reply with full audit trails.
 - **Tasks:**
   - Implement `Notifications`, `SupportTickets`, `SupportMessages` models.
   - Hook notification triggers (welcome, payment, low credits, job failed, support reply).

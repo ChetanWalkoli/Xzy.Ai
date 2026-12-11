@@ -86,6 +86,17 @@ export const API_ROUTES = {
     create: `${API_V1_PREFIX}/documents`,
     byId: (documentId: string) => `${API_V1_PREFIX}/documents/${documentId}`
   },
+  notifications: {
+    list: `${API_V1_PREFIX}/notifications`,
+    readById: (notificationId: string) => `${API_V1_PREFIX}/notifications/${notificationId}/read`,
+    readAll: `${API_V1_PREFIX}/notifications/read-all`,
+    preferences: `${API_V1_PREFIX}/notifications/preferences`
+  },
+  support: {
+    tickets: `${API_V1_PREFIX}/support/tickets`,
+    ticketById: (ticketId: string) => `${API_V1_PREFIX}/support/tickets/${ticketId}`,
+    ticketMessages: (ticketId: string) => `${API_V1_PREFIX}/support/tickets/${ticketId}/messages`
+  },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
     overview: `${API_V1_PREFIX}/admin/overview`,
@@ -100,7 +111,11 @@ export const API_ROUTES = {
     paymentById: (paymentId: string) => `${API_V1_PREFIX}/admin/payments/${paymentId}`,
     webhookEvents: `${API_V1_PREFIX}/admin/webhook-events`,
     jobs: `${API_V1_PREFIX}/admin/jobs`,
-    auditLogs: `${API_V1_PREFIX}/admin/audit-logs`
+    auditLogs: `${API_V1_PREFIX}/admin/audit-logs`,
+    supportTickets: `${API_V1_PREFIX}/admin/support/tickets`,
+    supportTicketById: (ticketId: string) => `${API_V1_PREFIX}/admin/support/tickets/${ticketId}`,
+    supportTicketMessages: (ticketId: string) =>
+      `${API_V1_PREFIX}/admin/support/tickets/${ticketId}/messages`
   }
 } as const;
 

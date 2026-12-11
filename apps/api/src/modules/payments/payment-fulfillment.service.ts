@@ -1,11 +1,13 @@
 import {
   AuditLogModel,
   PaymentModel,
+  UserPlanModel,
   toPaymentDto,
   withMongoTransaction
 } from "@xzy/database";
 import type { PaymentDto } from "@xzy/shared-types";
 import { AppError } from "../../utils/errors.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
 import type { PlansService } from "../plans/plans.service.js";
 import { canTransitionPaymentStatus, isCapturedOrRefundedStatus } from "./payment-state-machine.js";
 
@@ -20,12 +22,19 @@ export interface FulfillCapturedParams {
 }
 
 export class PaymentFulfillmentService {
-  constructor(private readonly plansService: PlansService) {}
+  constructor(
+    private readonly plansService: PlansService,
+    private readonly notificationsService?: NotificationsService
+  ) {}
 
   async fulfillCapturedPayment(
     params: FulfillCapturedParams
   ): Promise<{ payment: PaymentDto; fulfilled: boolean }> {
-    return withMongoTransaction(async (session) => {
+    const result = await withMongoTransaction<{
+      payment: PaymentDto;
+      fulfilled: boolean;
+      userId?: string;
+    }>(async (session) => {
       const payment = await PaymentModel.findOne({
         razorpayOrderId: params.razorpayOrderId
       }).session(session);
@@ -118,8 +127,40 @@ export class PaymentFulfillmentService {
         { session }
       );
 
-      return { payment: toPaymentDto(updated), fulfilled: true };
+      return { payment: toPaymentDto(updated), fulfilled: true, userId: updated.userId.toString() };
     });
+
+    if (result.fulfilled && result.userId && this.notificationsService) {
+      try {
+        await this.notificationsService.emitNotification({
+          userId: result.userId,
+          type: "payment_success",
+          title: `Payment confirmed (${result.payment.planSnapshot.name})`,
+          message: `Your ${result.payment.planSnapshot.name} pass is active with ${result.payment.planSnapshot.credits.toLocaleString()} credits.`,
+          actionUrl: "/billing",
+          dedupeKey: `pay-ok:${result.payment.id}`,
+          emailSubject: `xzy.ai payment confirmed for ${result.payment.planSnapshot.name}`,
+          emailSummary: `Your payment of ${result.payment.currency} ${(result.payment.amountInPaise / 100).toFixed(2)} for ${result.payment.planSnapshot.name} succeeded.`,
+          preferenceCategory: "billing"
+        });
+
+        const activePlan = await UserPlanModel.findOne({
+          userId: result.userId,
+          status: "active"
+        }).sort({ activatedAt: -1 });
+        if (activePlan?.expiresAt) {
+          await this.notificationsService.schedulePlanExpiryReminder({
+            userId: result.userId,
+            userPlanId: activePlan._id.toString(),
+            expiresAt: activePlan.expiresAt
+          });
+        }
+      } catch (err) {
+        console.error("[payments] notification hook error:", err);
+      }
+    }
+
+    return { payment: result.payment, fulfilled: result.fulfilled };
   }
 
   async recordAuthorizedPayment(params: {
@@ -139,6 +180,23 @@ export class PaymentFulfillmentService {
       },
       { new: true }
     );
+    if (updated && this.notificationsService) {
+      try {
+        await this.notificationsService.emitNotification({
+          userId: updated.userId.toString(),
+          type: "payment_failed",
+          title: "Payment failed",
+          message: `Your payment for ${updated.planSnapshot.name} failed (${updated.failureCode ?? "PAYMENT_FAILED"}).`,
+          actionUrl: "/billing",
+          dedupeKey: `pay-fail:${updated._id.toString()}`,
+          emailSubject: "xzy.ai payment failed",
+          emailSummary: `Your payment attempt for ${updated.planSnapshot.name} could not be completed.`,
+          preferenceCategory: "billing"
+        });
+      } catch (err) {
+        console.error("[payments] failed notification hook error:", err);
+      }
+    }
     return updated ? toPaymentDto(updated) : null;
   }
 
@@ -163,6 +221,23 @@ export class PaymentFulfillmentService {
       },
       { new: true }
     );
+    if (updated && this.notificationsService) {
+      try {
+        await this.notificationsService.emitNotification({
+          userId: updated.userId.toString(),
+          type: "payment_failed",
+          title: "Payment failed",
+          message: `Your payment for ${updated.planSnapshot.name} failed (${updated.failureCode ?? "PAYMENT_FAILED"}).`,
+          actionUrl: "/billing",
+          dedupeKey: `pay-fail:${updated._id.toString()}`,
+          emailSubject: "xzy.ai payment failed",
+          emailSummary: `Your payment attempt for ${updated.planSnapshot.name} could not be completed.`,
+          preferenceCategory: "billing"
+        });
+      } catch (err) {
+        console.error("[payments] failed notification hook error:", err);
+      }
+    }
     return updated ? toPaymentDto(updated) : null;
   }
 

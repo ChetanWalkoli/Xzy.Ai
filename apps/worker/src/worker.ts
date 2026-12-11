@@ -1,18 +1,30 @@
 import { Worker } from "bullmq";
 import { GeminiProvider, type AIProvider } from "@xzy/ai";
-import { CreditsService, connectDatabase, disconnectDatabase } from "@xzy/database";
+import {
+  CreditWalletModel,
+  CreditsService,
+  connectDatabase,
+  disconnectDatabase
+} from "@xzy/database";
 import { RazorpayHttpClient, createEmailService } from "@xzy/integrations";
 import {
   QUEUE_NAMES,
+  createEmailQueue,
   createHumanizationQueue,
   createRedisConnection,
+  enqueueEmailJob,
   pingRedis,
   type EmailJobPayload,
-  type HumanizationJobPayload
+  type HumanizationJobPayload,
+  type PlanExpiryReminderPayload
 } from "@xzy/queues";
 import { loadWorkerEnv } from "./config/env.js";
 import { createEmailJobProcessor } from "./processors/email.processor.js";
 import { createHumanizerJobProcessor } from "./processors/humanizer.processor.js";
+import {
+  createPlanExpiryReminderProcessor,
+  emitWorkerNotification
+} from "./processors/notification.processor.js";
 import {
   reconcilePendingPayments,
   recoverStaleHumanizationJobs,
@@ -57,7 +69,23 @@ async function startWorker(): Promise<void> {
   const creditsService = new CreditsService({
     creditRolloverEnabled: env.CREDIT_ROLLOVER_ENABLED
   });
+  const emailQueue = createEmailQueue(redis);
+  const enqueueEmail = async (payload: EmailJobPayload): Promise<void> => {
+    await enqueueEmailJob(emailQueue, payload);
+  };
   const humanizationQueue = createHumanizationQueue(redis, env.HUMANIZATION_MAX_RETRIES);
+
+  const maintenanceWorker = new Worker<PlanExpiryReminderPayload>(
+    QUEUE_NAMES.maintenanceJobs,
+    createPlanExpiryReminderProcessor(enqueueEmail),
+    {
+      connection: redis,
+      concurrency: 3
+    }
+  );
+  maintenanceWorker.on("failed", (job, err) => {
+    console.error(`[worker:maintenance] job failed id=${job?.id ?? "unknown"}: ${err.message}`);
+  });
 
   let humanizerWorker: Worker<HumanizationJobPayload> | null = null;
   if (env.GEMINI_API_KEY.trim()) {
@@ -74,7 +102,45 @@ async function startWorker(): Promise<void> {
         aiProvider,
         creditsService,
         maxRetries: env.HUMANIZATION_MAX_RETRIES,
-        timeoutMs: env.HUMANIZATION_TIMEOUT_MS
+        timeoutMs: env.HUMANIZATION_TIMEOUT_MS,
+        onJobCompleted: async ({ userId }) => {
+          const wallet = await CreditWalletModel.findOne({ userId });
+          if (!wallet) return;
+          const available = wallet.planCredits + wallet.promoCredits;
+          if (available <= env.LOW_CREDITS_THRESHOLD) {
+            const utcDay = new Date().toISOString().slice(0, 10);
+            await emitWorkerNotification(
+              {
+                userId,
+                type: "low_credits",
+                title: "Low credit balance",
+                message: `You have ${available} credit${available === 1 ? "" : "s"} remaining.`,
+                actionUrl: "/credits",
+                dedupeKey: `low-cr:${userId}:${utcDay}`,
+                emailSubject: "Your xzy.ai credits are running low",
+                emailSummary: `Your available balance is now ${available} credit${available === 1 ? "" : "s"}.`,
+                preferenceCategory: "product"
+              },
+              enqueueEmail
+            );
+          }
+        },
+        onJobFailed: async ({ userId, jobId, errorCode }) => {
+          await emitWorkerNotification(
+            {
+              userId,
+              type: "job_failed",
+              title: "Humanization job failed",
+              message: `Job ${jobId} failed (${errorCode}) and your reserved credits were refunded.`,
+              actionUrl: "/humanizer/history",
+              dedupeKey: `job-fail:${jobId}`,
+              emailSubject: "xzy.ai humanization job failed",
+              emailSummary: `Humanization job ${jobId} failed (${errorCode}). Your reserved credits were automatically refunded.`,
+              preferenceCategory: "product"
+            },
+            enqueueEmail
+          );
+        }
       }),
       {
         connection: redis,
@@ -130,7 +196,7 @@ async function startWorker(): Promise<void> {
   }, 120_000);
 
   console.log(
-    `[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}${humanizerWorker ? `, ${QUEUE_NAMES.humanizerJobs}` : ""}`
+    `[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}, ${QUEUE_NAMES.maintenanceJobs}${humanizerWorker ? `, ${QUEUE_NAMES.humanizerJobs}` : ""}`
   );
 
   const shutdown = async (signal: string): Promise<void> => {
@@ -140,7 +206,9 @@ async function startWorker(): Promise<void> {
     clearInterval(paymentReconcileTimer);
     await Promise.allSettled([
       emailWorker.close(),
+      maintenanceWorker.close(),
       ...(humanizerWorker ? [humanizerWorker.close()] : []),
+      emailQueue.close(),
       humanizationQueue.close(),
       disconnectDatabase(),
       redis.quit()

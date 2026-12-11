@@ -1,5 +1,10 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
-import type { AuthUserDto, UserRole, UserStatus } from "@xzy/shared-types";
+import type {
+  AuthUserDto,
+  NotificationPreferencesDto,
+  UserRole,
+  UserStatus
+} from "@xzy/shared-types";
 
 export interface UserMfaSubdoc {
   enabled: boolean;
@@ -22,6 +27,7 @@ export interface UserDocument extends Document {
   passwordResetTokenHash: string | null;
   passwordResetExpiresAt: Date | null;
   mfa: UserMfaSubdoc;
+  notificationPreferences: NotificationPreferencesDto;
   acceptedTermsAt: Date;
   lastLoginAt: Date | null;
   createdAt: Date;
@@ -34,6 +40,15 @@ const userMfaSchema = new Schema<UserMfaSubdoc>(
     secretEncrypted: { type: String, default: null, select: false },
     recoveryCodeHashes: { type: [String], default: [], select: false },
     enrolledAt: { type: Date, default: null }
+  },
+  { _id: false }
+);
+
+const notificationPreferencesSchema = new Schema<NotificationPreferencesDto>(
+  {
+    emailProduct: { type: Boolean, required: true, default: true },
+    emailBilling: { type: Boolean, required: true, default: true },
+    inAppAll: { type: Boolean, required: true, default: true }
   },
   { _id: false }
 );
@@ -57,6 +72,11 @@ const userSchema = new Schema<UserDocument>(
     passwordResetTokenHash: { type: String, default: null, select: false },
     passwordResetExpiresAt: { type: Date, default: null },
     mfa: { type: userMfaSchema, required: true, default: () => ({ enabled: false, secretEncrypted: null, recoveryCodeHashes: [], enrolledAt: null }) },
+    notificationPreferences: {
+      type: notificationPreferencesSchema,
+      required: true,
+      default: () => ({ emailProduct: true, emailBilling: true, inAppAll: true })
+    },
     acceptedTermsAt: { type: Date, required: true },
     lastLoginAt: { type: Date, default: null }
   },

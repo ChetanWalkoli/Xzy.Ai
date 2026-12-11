@@ -34,7 +34,8 @@ const apiEnvSchema = z.object({
     .transform((v) => v === "true"),
   RAZORPAY_KEY_ID: z.string().optional().default(""),
   RAZORPAY_KEY_SECRET: z.string().optional().default(""),
-  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default("")
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(""),
+  LOW_CREDITS_THRESHOLD: z.coerce.number().int().min(0).max(10000).default(10)
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authApi } from "../features/auth/auth.api";
 import { billingApi } from "../features/billing/billing.api";
+import { notificationsApi } from "../features/notifications/notifications.api";
 import { useUiStore } from "../stores/ui.store";
 import styles from "./DashboardLayout.module.scss";
 
@@ -19,6 +20,12 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   const summaryQuery = useQuery({
     queryKey: ["credits", "summary"],
     queryFn: billingApi.getSummary
+  });
+
+  const unreadQuery = useQuery({
+    queryKey: ["notifications", "unreadBadge"],
+    queryFn: () => notificationsApi.list({ page: 1, limit: 1, unreadOnly: true }),
+    refetchInterval: 60_000
   });
 
   const logoutMutation = useMutation({
@@ -40,6 +47,7 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   }, [mobileNavOpen, setMobileNavOpen]);
 
   const credits = summaryQuery.data?.wallet?.availableCredits ?? 0;
+  const unreadCount = unreadQuery.data?.unreadCount ?? 0;
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `${styles.navItem} ${isActive ? styles.navItemActive : ""}`;
@@ -100,6 +108,12 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
           </NavLink>
 
           <div className={styles.navLabel}>Settings</div>
+          <NavLink to="/notifications" className={navClass} onClick={() => setMobileNavOpen(false)}>
+            Notifications{unreadCount > 0 ? ` (${unreadCount})` : ""}
+          </NavLink>
+          <NavLink to="/support" className={navClass} onClick={() => setMobileNavOpen(false)}>
+            Help &amp; Support
+          </NavLink>
           <NavLink to="/security" className={navClass} onClick={() => setMobileNavOpen(false)}>
             Security
           </NavLink>

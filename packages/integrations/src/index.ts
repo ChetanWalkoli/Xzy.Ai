@@ -126,3 +126,32 @@ export function buildSecurityAlertEmail(params: {
 </div>`
   };
 }
+
+export function buildNotificationEmail(params: {
+  recipientName: string;
+  subject: string;
+  summary: string;
+  actionUrl?: string;
+  ctaLabel?: string;
+}): Omit<EmailMessage, "to"> {
+  const safeName = escapeHtml(params.recipientName);
+  const safeSummary = escapeHtml(params.summary);
+  const safeUrl = params.actionUrl ? escapeHtml(params.actionUrl) : null;
+  const safeCta = escapeHtml(params.ctaLabel ?? "Open xzy.ai");
+
+  return {
+    subject: params.subject,
+    text: `Hi ${params.recipientName},\n\n${params.summary}${params.actionUrl ? `\n\nOpen: ${params.actionUrl}` : ""}`,
+    html: `<div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;color:#17191d;">
+  <h2 style="margin-bottom:12px;">xzy.ai</h2>
+  <p>Hi ${safeName},</p>
+  <p>${safeSummary}</p>
+  ${
+    safeUrl
+      ? `<p style="margin:24px 0;"><a href="${safeUrl}" style="background:#3478f6;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;display:inline-block;">${safeCta}</a></p>`
+      : ""
+  }
+  <p style="font-size:12px;color:#717784;">You can manage optional notification preferences in your xzy.ai account settings.</p>
+</div>`
+  };
+}

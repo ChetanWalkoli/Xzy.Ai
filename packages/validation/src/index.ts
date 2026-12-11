@@ -340,3 +340,102 @@ export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>;
 export type AdminUpdateUserStatusInput = z.infer<typeof adminUpdateUserStatusSchema>;
 export type AdminJobsQuery = z.infer<typeof adminJobsQuerySchema>;
 export type AdminAuditLogsQuery = z.infer<typeof adminAuditLogsQuerySchema>;
+
+export const notificationListQuerySchema = paginationQuerySchema.extend({
+  unreadOnly: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true")
+});
+
+export const notificationIdParamSchema = z.object({
+  notificationId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid notification ID")
+});
+
+export const updateNotificationPreferencesSchema = z
+  .object({
+    emailProduct: z.boolean().optional(),
+    emailBilling: z.boolean().optional(),
+    inAppAll: z.boolean().optional()
+  })
+  .refine(
+    (v) => v.emailProduct !== undefined || v.emailBilling !== undefined || v.inAppAll !== undefined,
+    { message: "At least one preference field must be provided" }
+  );
+
+export const supportTicketCategoryEnum = z.enum([
+  "account",
+  "payment",
+  "subscription",
+  "credits",
+  "humanizer",
+  "technical",
+  "other"
+]);
+
+export const supportTicketStatusEnum = z.enum([
+  "open",
+  "in_progress",
+  "waiting_for_user",
+  "resolved",
+  "closed"
+]);
+
+export const supportTicketPriorityEnum = z.enum(["low", "normal", "high"]);
+
+export const createSupportTicketSchema = z.object({
+  category: supportTicketCategoryEnum,
+  subject: z.string().trim().min(3, "Subject must be at least 3 characters").max(200),
+  message: z.string().trim().min(1, "Message is required").max(5000)
+});
+
+export const supportTicketListQuerySchema = paginationQuerySchema.extend({
+  status: supportTicketStatusEnum.optional()
+});
+
+export const supportTicketIdParamSchema = z.object({
+  ticketId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid ticket ID")
+});
+
+export const createSupportMessageSchema = z.object({
+  body: z.string().trim().min(1, "Message cannot be empty").max(5000)
+});
+
+export const adminSupportTicketsQuerySchema = paginationQuerySchema.extend({
+  status: supportTicketStatusEnum.optional(),
+  category: supportTicketCategoryEnum.optional(),
+  assignedAdminId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid admin ID").optional(),
+  search: z.string().trim().max(120).optional()
+});
+
+export const adminUpdateSupportTicketSchema = z
+  .object({
+    status: supportTicketStatusEnum.optional(),
+    priority: supportTicketPriorityEnum.optional(),
+    assignedAdminId: z
+      .string()
+      .regex(/^[a-fA-F0-9]{24}$/, "Invalid admin ID")
+      .nullable()
+      .optional(),
+    reason: z.string().trim().min(3, "Reason must be at least 3 characters").max(500).optional()
+  })
+  .refine(
+    (v) => v.status !== undefined || v.priority !== undefined || v.assignedAdminId !== undefined,
+    { message: "At least one ticket update field must be provided" }
+  );
+
+export const adminCreateSupportMessageSchema = z.object({
+  body: z.string().trim().min(1, "Message cannot be empty").max(5000),
+  isInternalNote: z.boolean().default(false)
+});
+
+export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>;
+export type UpdateNotificationPreferencesInput = z.infer<
+  typeof updateNotificationPreferencesSchema
+>;
+export type CreateSupportTicketInput = z.infer<typeof createSupportTicketSchema>;
+export type SupportTicketListQuery = z.infer<typeof supportTicketListQuerySchema>;
+export type CreateSupportMessageInput = z.infer<typeof createSupportMessageSchema>;
+export type AdminSupportTicketsQuery = z.infer<typeof adminSupportTicketsQuerySchema>;
+export type AdminUpdateSupportTicketInput = z.infer<typeof adminUpdateSupportTicketSchema>;
+export type AdminCreateSupportMessageInput = z.infer<typeof adminCreateSupportMessageSchema>;

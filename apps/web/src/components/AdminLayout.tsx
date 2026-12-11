@@ -95,6 +95,13 @@ export function AdminLayout({ title, children }: AdminLayoutProps) {
             AI Jobs
           </NavLink>
           <NavLink
+            to="/admin/support"
+            className={navClass}
+            onClick={() => setMobileNavOpen(false)}
+          >
+            Support Queue
+          </NavLink>
+          <NavLink
             to="/admin/audit-logs"
             className={navClass}
             onClick={() => setMobileNavOpen(false)}

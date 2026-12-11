@@ -1,11 +1,14 @@
 import { Router, type Request, type Response } from "express";
 import {
+  adminCreateSupportMessageSchema,
   adminCreditAdjustSchema,
+  adminUpdateSupportTicketSchema,
   adminUpdateUserStatusSchema,
   adminUserIdParamSchema,
   createPlanSchema,
   paymentIdParamSchema,
   planIdParamSchema,
+  supportTicketIdParamSchema,
   updatePlanSchema
 } from "@xzy/validation";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
@@ -14,13 +17,15 @@ import { asyncHandler } from "../../utils/errors.js";
 import type { CreditsController } from "../credits/credits.controller.js";
 import type { PaymentsController } from "../payments/payments.controller.js";
 import type { PlansController } from "../plans/plans.controller.js";
+import type { SupportController } from "../support/support.controller.js";
 import type { AdminController } from "./admin.controller.js";
 
 export function createAdminRouter(
   plansController: PlansController,
   creditsController: CreditsController,
   paymentsController?: PaymentsController,
-  adminController?: AdminController
+  adminController?: AdminController,
+  supportController?: SupportController
 ): Router {
   const router = Router();
 
@@ -77,6 +82,27 @@ export function createAdminRouter(
       asyncHandler(paymentsController.getAdminById)
     );
     router.get("/webhook-events", asyncHandler(paymentsController.listWebhookEventsAdmin));
+  }
+
+  if (supportController) {
+    router.get("/support/tickets", asyncHandler(supportController.listAdminTickets));
+    router.get(
+      "/support/tickets/:ticketId",
+      validateParams(supportTicketIdParamSchema),
+      asyncHandler(supportController.getAdminTicketDetail)
+    );
+    router.patch(
+      "/support/tickets/:ticketId",
+      validateParams(supportTicketIdParamSchema),
+      validateBody(adminUpdateSupportTicketSchema),
+      asyncHandler(supportController.updateAdminTicket)
+    );
+    router.post(
+      "/support/tickets/:ticketId/messages",
+      validateParams(supportTicketIdParamSchema),
+      validateBody(adminCreateSupportMessageSchema),
+      asyncHandler(supportController.addAdminMessage)
+    );
   }
 
   return router;
