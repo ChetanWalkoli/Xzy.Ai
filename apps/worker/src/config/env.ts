@@ -37,7 +37,10 @@ const workerEnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
-  LOW_CREDITS_THRESHOLD: z.coerce.number().int().min(0).max(10000).default(10)
+  LOW_CREDITS_THRESHOLD: z.coerce.number().int().min(0).max(10000).default(10),
+  SENTRY_DSN: z.string().optional().default(""),
+  SENTRY_RELEASE: z.string().optional().default(""),
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.05)
 });
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;

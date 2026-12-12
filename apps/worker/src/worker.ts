@@ -1,3 +1,4 @@
+import { unlink, writeFile } from "node:fs/promises";
 import { Worker } from "bullmq";
 import { GeminiProvider, type AIProvider } from "@xzy/ai";
 import {
@@ -14,13 +15,18 @@ import {
   createRedisConnection,
   enqueueEmailJob,
   pingRedis,
+  sanitizeSensitiveText,
   type EmailJobPayload,
   type HumanizationJobPayload,
-  type PlanExpiryReminderPayload
+  type MaintenanceJobPayload
 } from "@xzy/queues";
 import { loadWorkerEnv } from "./config/env.js";
 import { createEmailJobProcessor } from "./processors/email.processor.js";
 import { createHumanizerJobProcessor } from "./processors/humanizer.processor.js";
+import {
+  createAccountDeletionProcessor,
+  recoverPendingDeletionRequests
+} from "./processors/deletion.processor.js";
 import {
   createPlanExpiryReminderProcessor,
   emitWorkerNotification
@@ -30,9 +36,22 @@ import {
   recoverStaleHumanizationJobs,
   relayPendingOutboxEvents
 } from "./processors/recovery.processor.js";
+import {
+  captureWorkerException,
+  flushWorkerSentry,
+  initWorkerSentry
+} from "./utils/sentry.js";
+
+const WORKER_HEARTBEAT_PATH = "/tmp/worker-heartbeat";
 
 async function startWorker(): Promise<void> {
   const env = loadWorkerEnv();
+  initWorkerSentry({
+    dsn: env.SENTRY_DSN,
+    environment: env.NODE_ENV,
+    release: env.SENTRY_RELEASE,
+    tracesSampleRate: env.SENTRY_TRACES_SAMPLE_RATE
+  });
   const redis = createRedisConnection(env.REDIS_URL);
 
   await connectDatabase(env.MONGODB_URI);
@@ -61,8 +80,9 @@ async function startWorker(): Promise<void> {
   );
 
   emailWorker.on("failed", (job, err) => {
+    captureWorkerException(err, { queue: QUEUE_NAMES.emailJobs, jobId: job?.id ?? "unknown" });
     console.error(
-      `[worker:email] job failed id=${job?.id ?? "unknown"} attempt=${job?.attemptsMade ?? 0}: ${err.message}`
+      `[worker:email] job failed id=${job?.id ?? "unknown"} attempt=${job?.attemptsMade ?? 0}: ${sanitizeSensitiveText(err.message)}`
     );
   });
 
@@ -75,9 +95,20 @@ async function startWorker(): Promise<void> {
   };
   const humanizationQueue = createHumanizationQueue(redis, env.HUMANIZATION_MAX_RETRIES);
 
-  const maintenanceWorker = new Worker<PlanExpiryReminderPayload>(
+  const planExpiryProcessor = createPlanExpiryReminderProcessor(enqueueEmail);
+  const accountDeletionProcessor = createAccountDeletionProcessor({
+    creditsService,
+    enqueueEmail
+  });
+
+  const maintenanceWorker = new Worker<MaintenanceJobPayload>(
     QUEUE_NAMES.maintenanceJobs,
-    createPlanExpiryReminderProcessor(enqueueEmail),
+    async (job) => {
+      if (job.name === "account-deletion") {
+        return accountDeletionProcessor(job as Parameters<typeof accountDeletionProcessor>[0]);
+      }
+      return planExpiryProcessor(job as Parameters<typeof planExpiryProcessor>[0]);
+    },
     {
       connection: redis,
       concurrency: 3
@@ -195,23 +226,48 @@ async function startWorker(): Promise<void> {
     });
   }, 120_000);
 
+  const deletionRecoveryTimer = setInterval(() => {
+    void recoverPendingDeletionRequests({
+      creditsService,
+      enqueueEmail
+    }).catch((err) => {
+      console.error("[worker:recovery] deletion recovery error:", err);
+    });
+  }, 60_000);
+
+  const writeHeartbeat = async (): Promise<void> => {
+    try {
+      await writeFile(WORKER_HEARTBEAT_PATH, String(Date.now()), "utf8");
+    } catch {
+      // Non-fatal on platforms without /tmp (e.g. Windows local dev)
+    }
+  };
+  await writeHeartbeat();
+  const heartbeatTimer = setInterval(() => {
+    void writeHeartbeat();
+  }, 15_000);
+
   console.log(
     `[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}, ${QUEUE_NAMES.maintenanceJobs}${humanizerWorker ? `, ${QUEUE_NAMES.humanizerJobs}` : ""}`
   );
 
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[worker] received ${signal}, shutting down...`);
+    clearInterval(heartbeatTimer);
     clearInterval(outboxTimer);
     clearInterval(staleTimer);
     clearInterval(paymentReconcileTimer);
+    clearInterval(deletionRecoveryTimer);
     await Promise.allSettled([
+      unlink(WORKER_HEARTBEAT_PATH).catch(() => undefined),
       emailWorker.close(),
       maintenanceWorker.close(),
       ...(humanizerWorker ? [humanizerWorker.close()] : []),
       emailQueue.close(),
       humanizationQueue.close(),
       disconnectDatabase(),
-      redis.quit()
+      redis.quit(),
+      flushWorkerSentry(2000)
     ]);
     process.exit(0);
   };

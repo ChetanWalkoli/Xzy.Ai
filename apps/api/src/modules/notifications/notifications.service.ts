@@ -1,4 +1,11 @@
-import { NotificationModel, Types, UserModel } from "@xzy/database";
+import {
+  NotificationModel,
+  Types,
+  UserModel,
+  claimNotificationDispatch,
+  markNotificationDispatched,
+  releaseNotificationClaim
+} from "@xzy/database";
 import type { EmailJobPayload, PlanExpiryReminderPayload } from "@xzy/queues";
 import type {
   NotificationDto,
@@ -87,6 +94,7 @@ export class NotificationsService {
           ? prefs.emailBilling
           : prefs.emailProduct;
 
+    let dispatchedEmail = false;
     if (
       emailAllowed &&
       user.email &&
@@ -94,17 +102,56 @@ export class NotificationsService {
       input.type !== "welcome" &&
       input.type !== "deletion_update"
     ) {
-      await this.enqueueEmail({
-        type: input.type,
-        to: user.email,
-        recipientName: user.name,
-        subject: input.emailSubject,
-        eventSummary: input.emailSummary ?? input.message,
-        idempotencyKey: `notif-email-${input.dedupeKey ?? `${input.type}-${user._id.toString()}-${Date.now()}`}`
-      });
+      if (input.dedupeKey) {
+        const claim = await claimNotificationDispatch({
+          userId: user._id,
+          type: input.type,
+          channel: "email",
+          dedupeKey: input.dedupeKey
+        });
+        if (claim.claimed) {
+          try {
+            await this.enqueueEmail({
+              type: input.type,
+              to: user.email,
+              recipientName: user.name,
+              subject: input.emailSubject,
+              eventSummary: input.emailSummary ?? input.message,
+              idempotencyKey: `notif-email-${input.dedupeKey}`
+            });
+            await markNotificationDispatched({
+              userId: user._id,
+              type: input.type,
+              channel: "email",
+              dedupeKey: input.dedupeKey,
+              claimToken: claim.claimToken
+            });
+            dispatchedEmail = true;
+          } catch (err) {
+            await releaseNotificationClaim({
+              userId: user._id,
+              type: input.type,
+              channel: "email",
+              dedupeKey: input.dedupeKey,
+              claimToken: claim.claimToken
+            }).catch(() => undefined);
+            throw err;
+          }
+        }
+      } else {
+        await this.enqueueEmail({
+          type: input.type,
+          to: user.email,
+          recipientName: user.name,
+          subject: input.emailSubject,
+          eventSummary: input.emailSummary ?? input.message,
+          idempotencyKey: `notif-email-${input.type}-${user._id.toString()}-${Date.now()}`
+        });
+        dispatchedEmail = true;
+      }
     }
 
-    return inserted || emailAllowed;
+    return inserted || dispatchedEmail;
   }
 
   async schedulePlanExpiryReminder(params: {

@@ -546,3 +546,85 @@ export interface SupportMessageDto {
   isInternalNote: boolean;
   createdAt: string;
 }
+
+export type DeletionRequestStatus = "requested" | "processing" | "completed" | "cancelled";
+
+export interface DeletionRequestSummaryDto {
+  documentsDeleted: number;
+  sessionsRevoked: number;
+  jobsScrubbed: number;
+  resultsDeleted: number;
+  notificationsDeleted: number;
+  supportMessagesRedacted: number;
+  reservationsRefunded: number;
+}
+
+export interface DeletionRequestDto {
+  id: string;
+  userId: string;
+  status: DeletionRequestStatus;
+  reason: string | null;
+  scheduledFor: string;
+  completedAt: string | null;
+  summary: DeletionRequestSummaryDto | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreditGrantExportDto {
+  id: string;
+  bucket: "plan" | "promo";
+  sourceType: "PLAN_GRANT" | "PROMOTIONAL_GRANT" | "ADMIN_ADJUSTMENT";
+  referenceType: string;
+  referenceId: string;
+  initialAmount: number;
+  remainingAmount: number;
+  reservedAmount: number;
+  consumedAmount: number;
+  expiredAmount: number;
+  status: "ACTIVE" | "DEPLETED" | "EXPIRED";
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface PrivacyExportDto {
+  exportedAt: string;
+  retentionNotice: string;
+  exportMetadata: {
+    complete: boolean;
+    batchSize: number;
+    truncatedCategories: string[];
+    counts: {
+      sessions: number;
+      plans: number;
+      creditGrants: number;
+      creditLedger: number;
+      payments: number;
+      documents: number;
+      humanizationJobs: number;
+      notifications: number;
+      supportTickets: number;
+    };
+  };
+  profile: AuthUserDto & {
+    acceptedTermsAt: string;
+    lastLoginAt: string | null;
+    notificationPreferences: NotificationPreferencesDto;
+  };
+  sessions: SessionDto[];
+  plans: UserPlanDto[];
+  creditWallet: CreditWalletDto | null;
+  creditGrants: CreditGrantExportDto[];
+  creditLedger: CreditLedgerEntryDto[];
+  payments: PaymentDto[];
+  documents: SavedDocumentDto[];
+  humanizationJobs: Array<
+    HumanizationJobDto & { inputText: string | null; humanizedText: string | null }
+  >;
+  notifications: NotificationDto[];
+  supportTickets: Array<{
+    ticket: SupportTicketDto;
+    messages: SupportMessageDto[];
+  }>;
+  deletionRequest: DeletionRequestDto | null;
+}

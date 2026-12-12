@@ -17,6 +17,7 @@ import type {
   SessionDto
 } from "@xzy/shared-types";
 import {
+  isDisposableEmail,
   normalizeEmail,
   type ChangePasswordInput,
   type LoginInput,
@@ -50,6 +51,8 @@ export interface AuthServiceDeps {
   mfaEncryptionKey: string;
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   onUserRegistered?: (userId: Types.ObjectId) => Promise<void>;
+  blockDisposableEmails?: boolean;
+  extraDisposableEmailDomains?: string[];
 }
 
 export interface RequestMeta {
@@ -120,6 +123,17 @@ export class AuthService {
 
   async register(input: RegisterInput): Promise<{ user: AuthUserDto }> {
     const normalized = normalizeEmail(input.email);
+    if (
+      (this.deps.blockDisposableEmails ?? true) &&
+      isDisposableEmail(normalized, this.deps.extraDisposableEmailDomains ?? [])
+    ) {
+      throw new AppError(
+        400,
+        "DISPOSABLE_EMAIL_NOT_ALLOWED",
+        "Disposable email addresses are not permitted."
+      );
+    }
+
     const existing = await UserModel.findOne({ emailNormalized: normalized }).lean();
     if (existing) {
       throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists.");

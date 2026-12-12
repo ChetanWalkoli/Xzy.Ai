@@ -117,6 +117,9 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
           <NavLink to="/security" className={navClass} onClick={() => setMobileNavOpen(false)}>
             Security
           </NavLink>
+          <NavLink to="/privacy" className={navClass} onClick={() => setMobileNavOpen(false)}>
+            Privacy
+          </NavLink>
         </nav>
       </aside>
 

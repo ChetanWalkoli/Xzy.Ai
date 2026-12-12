@@ -26,6 +26,7 @@ import { AdminSupportDetailPage } from "../features/admin/AdminSupportDetailPage
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { SupportTicketsPage } from "../features/support/SupportTicketsPage";
 import { SupportTicketDetailPage } from "../features/support/SupportTicketDetailPage";
+import { PrivacyPage } from "../features/privacy/PrivacyPage";
 
 const queryClient = new QueryClient();
 
@@ -126,6 +127,14 @@ export function App() {
             element={
               <ProtectedRoute>
                 <SecurityPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/privacy"
+            element={
+              <ProtectedRoute>
+                <PrivacyPage />
               </ProtectedRoute>
             }
           />

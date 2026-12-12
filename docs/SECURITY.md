@@ -116,3 +116,28 @@
 - **Independent Server Verification:** `POST /api/v1/payments/verify` fetches the payment from Razorpay (`GET /v1/payments/:id`) and verifies `order_id`, `amount`, `currency`, and `captured` status before fulfillment.
 - **No Frontend Secrets:** `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` are strictly backend-only (`apps/api/src/config/env.ts`); `apps/web` only receives public `razorpayKeyId` when creating an order.
 - **No Card Data Storage:** Razorpay Checkout handles all payment instruments; MongoDB stores only order/payment IDs, amounts, statuses, and non-sensitive plan snapshots.
+
+---
+
+## Phase 9 Stage C — Security Hardening Controls
+
+- **SEC-01 (Redis Email-Job Sensitive-Data Hygiene):**
+  - `createEmailQueue` (`packages/queues/src/index.ts`) sets `removeOnComplete: true` and short failed retention (`count: 100, age: 3600`); `enqueueEmailJob` forces `removeOnComplete: true, removeOnFail: true` for sensitive `verification` and `password_reset` jobs.
+  - `createEmailJobProcessor` (`apps/worker/src/processors/email.processor.ts`) scrubs `job.data` via `job.updateData(sanitizeEmailJobPayload(job.data))` upon delivery success and upon final-attempt failure (preserving `actionUrl` only across in-flight retry attempts) and sanitizes thrown error messages (`sanitizeSensitiveText`) so BullMQ `failedReason` and logs never leak raw tokens or URLs.
+- **SEC-02 (Explicit Trusted Proxy Configuration):**
+  - `parseTrustProxy()` (`apps/api/src/config/env.ts`) parses `TRUST_PROXY` (`false`, hop count `1–10`, `loopback`/`linklocal`/`uniquelocal`, or explicit IPv4/CIDR list) and rejects `"true"` or `"*"` to prevent arbitrary `X-Forwarded-For` spoofing. Configured via `app.set("trust proxy", ...)`.
+- **SEC-03 (Global & Admin Distributed Rate Limiting):**
+  - Global IP rate limiter (`GLOBAL_RATE_LIMIT_MAX=120` / `GLOBAL_RATE_LIMIT_WINDOW_SECONDS=60`) is mounted after `/api/v1/health` and Razorpay webhook routes so health checks and webhooks are never rate-limited.
+  - Admin read (`60/60s`) and mutation (`30/900s`) rate limiters run on `/api/v1/admin/*` using the shared distributed Redis `RateLimitStore`, emitting `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers with standard `429 RATE_LIMITED` responses.
+- **SEC-04 (Disposable Email Domain Blocking):**
+  - `isDisposableEmail()` (`packages/validation/src/disposable-emails.ts`) blocks known throwaway domains and their subdomains (case- and whitespace-normalized) with configurable `BLOCK_DISPOSABLE_EMAILS` and `EXTRA_DISPOSABLE_EMAIL_DOMAINS` without external API calls.
+- **SEC-10 (Strict Production Environment Validation):**
+  - `loadApiEnv()` rejects default `MFA_ENCRYPTION_KEY`, `COOKIE_SECURE=false`, non-HTTPS or localhost `WEB_BASE_URL` / `ALLOWED_ORIGINS` (including `*`), and localhost `MONGODB_URI` / `REDIS_URL` in `NODE_ENV=production`, without printing secret values.
+
+---
+
+## Phase 9 Stage F.1 — Remediation Security Safeguards
+
+- **Test-Only E2E Rate-Limit Isolation:** `E2E_TEST_MODE=true` is strictly rejected unless `NODE_ENV === "test"`, and `RATE_LIMIT_KEY_PREFIX` starting with `e2e`/`test` is rejected in `NODE_ENV === "production"`. Production defaults (`120 req/min` global, `10 req/hr` register, admin read/mutation limits) remain unchanged.
+- **Persistent Notification Deduplication:** `NotificationDedupeModel` (`notificationDedupes`, unique `{ userId, type, channel, dedupeKey }`, 30-day TTL) prevents duplicate email dispatch even when `inAppAll: false` and SEC-01 `removeOnComplete: true` removes completed BullMQ jobs.
+- **In-Flight Deletion Scrub Guard:** `deletion.processor.ts` cancels in-flight `PROCESSING` humanization jobs (`cancelRequested: true`) and `humanizer.processor.ts` verifies `status === "PROCESSING" && !cancelRequested && inputText !== "[DELETED]"` atomically inside its finalization transaction so worker retries/completions cannot restore deleted user text.

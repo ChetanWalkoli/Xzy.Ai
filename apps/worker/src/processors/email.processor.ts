@@ -6,7 +6,11 @@ import {
   buildVerificationEmail,
   type EmailService
 } from "@xzy/integrations";
-import type { EmailJobPayload } from "@xzy/queues";
+import {
+  sanitizeEmailJobPayload,
+  sanitizeSensitiveText,
+  type EmailJobPayload
+} from "@xzy/queues";
 
 const NOTIFICATION_EMAIL_META: Record<
   Exclude<EmailJobPayload["type"], "verification" | "password_reset" | "security_alert">,
@@ -41,58 +45,93 @@ const NOTIFICATION_EMAIL_META: Record<
     defaultSubject: "New reply on your xzy.ai support ticket",
     defaultSummary: "An administrator replied to your support ticket.",
     ctaLabel: "View Ticket"
+  },
+  deletion_update: {
+    defaultSubject: "xzy.ai account deletion completed",
+    defaultSummary:
+      "Your xzy.ai account deletion and anonymization request has been completed. Anonymized financial/audit records remain retained per applicable law.",
+    ctaLabel: "Visit xzy.ai"
   }
 };
+
+async function scrubJobDataSafely(job: Job<EmailJobPayload>): Promise<void> {
+  if (typeof job.updateData === "function") {
+    try {
+      await job.updateData(sanitizeEmailJobPayload(job.data));
+    } catch {
+      // Best-effort scrub before completion/final failure; queue removal options also purge data.
+    }
+  }
+}
 
 export function createEmailJobProcessor(emailService: EmailService) {
   return async (job: Job<EmailJobPayload>): Promise<{ messageId: string }> => {
     const { type, to, recipientName, subject, actionUrl, eventSummary } = job.data;
 
-    let template: { subject: string; html: string; text: string };
-    switch (type) {
-      case "verification":
-        if (!actionUrl) {
-          throw new Error("Missing actionUrl for verification email");
+    try {
+      let template: { subject: string; html: string; text: string };
+      switch (type) {
+        case "verification":
+          if (!actionUrl) {
+            throw new Error("Missing actionUrl for verification email");
+          }
+          template = buildVerificationEmail({ recipientName, verificationUrl: actionUrl });
+          break;
+        case "password_reset":
+          if (!actionUrl) {
+            throw new Error("Missing actionUrl for password reset email");
+          }
+          template = buildPasswordResetEmail({ recipientName, resetUrl: actionUrl });
+          break;
+        case "security_alert":
+          template = buildSecurityAlertEmail({
+            recipientName,
+            eventSummary: eventSummary ?? "Account security settings were updated."
+          });
+          break;
+        default: {
+          const meta = NOTIFICATION_EMAIL_META[type];
+          template = buildNotificationEmail({
+            recipientName,
+            subject: subject ?? meta.defaultSubject,
+            summary: eventSummary ?? meta.defaultSummary,
+            actionUrl,
+            ctaLabel: meta.ctaLabel
+          });
+          break;
         }
-        template = buildVerificationEmail({ recipientName, verificationUrl: actionUrl });
-        break;
-      case "password_reset":
-        if (!actionUrl) {
-          throw new Error("Missing actionUrl for password reset email");
-        }
-        template = buildPasswordResetEmail({ recipientName, resetUrl: actionUrl });
-        break;
-      case "security_alert":
-        template = buildSecurityAlertEmail({
-          recipientName,
-          eventSummary: eventSummary ?? "Account security settings were updated."
-        });
-        break;
-      default: {
-        const meta = NOTIFICATION_EMAIL_META[type];
-        template = buildNotificationEmail({
-          recipientName,
-          subject: subject ?? meta.defaultSubject,
-          summary: eventSummary ?? meta.defaultSummary,
-          actionUrl,
-          ctaLabel: meta.ctaLabel
-        });
-        break;
       }
+
+      const result = await emailService.send({
+        to,
+        subject: template.subject,
+        html: template.html,
+        text: template.text
+      });
+
+      // SEC-01: Scrub sensitive fields from job data before BullMQ marks the job complete.
+      await scrubJobDataSafely(job);
+
+      // Never log actionUrl, email address, or tokens
+      console.log(
+        `[worker:email] delivered type=${type} jobId=${job.id ?? "unknown"} messageId=${result.messageId}`
+      );
+
+      return result;
+    } catch (err) {
+      const maxAttempts = job.opts?.attempts ?? 1;
+      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+
+      // SEC-01: Preserve actionUrl only while retries remain; scrub on final failure.
+      if (isFinalAttempt) {
+        await scrubJobDataSafely(job);
+      }
+
+      const rawMessage = err instanceof Error ? err.message : "Email delivery failed";
+      const safeMessage = sanitizeSensitiveText(rawMessage);
+      const sanitizedError = new Error(safeMessage);
+      sanitizedError.name = err instanceof Error ? err.name : "Error";
+      throw sanitizedError;
     }
-
-    const result = await emailService.send({
-      to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text
-    });
-
-    // Never log actionUrl or tokens
-    console.log(
-      `[worker:email] delivered type=${type} jobId=${job.id ?? "unknown"} messageId=${result.messageId}`
-    );
-
-    return result;
   };
 }

@@ -42,10 +42,11 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
     });
     emailQueue = createEmailQueue(redis);
 
+    const e2eWebOrigin = `http://localhost:${process.env.E2E_WEB_PORT ?? "5174"}`;
     const app = createApp({
       environment: "test",
-      webBaseUrl: "http://localhost:5173",
-      allowedOrigins: ["http://localhost:5173"],
+      webBaseUrl: e2eWebOrigin,
+      allowedOrigins: [e2eWebOrigin],
       sessionTtlHours: 24,
       cookieConfig: {
         domain: "",
@@ -166,7 +167,7 @@ test.describe("Phase 4 End-to-End Humanizer Flow", () => {
       if (msg) {
         const detailRes = await request.get(`http://127.0.0.1:8025/api/v1/message/${msg.ID}`);
         const detail = (await detailRes.json()) as { Text: string };
-        const match = detail.Text.match(/https?:\/\/localhost:5173\/verify-email\?token=[^\s]+/);
+        const match = detail.Text.match(/https?:\/\/localhost:\d+\/verify-email\?token=[^\s]+/);
         if (match) {
           verifyUrl = match[0];
           break;

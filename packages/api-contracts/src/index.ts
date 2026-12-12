@@ -97,6 +97,10 @@ export const API_ROUTES = {
     ticketById: (ticketId: string) => `${API_V1_PREFIX}/support/tickets/${ticketId}`,
     ticketMessages: (ticketId: string) => `${API_V1_PREFIX}/support/tickets/${ticketId}/messages`
   },
+  privacy: {
+    exportData: `${API_V1_PREFIX}/privacy/export`,
+    deletionRequest: `${API_V1_PREFIX}/privacy/deletion-request`
+  },
   admin: {
     ping: `${API_V1_PREFIX}/admin/ping`,
     overview: `${API_V1_PREFIX}/admin/overview`,

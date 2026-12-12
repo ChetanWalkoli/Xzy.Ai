@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
+import type { CreditGrantExportDto } from "@xzy/shared-types";
 
 export type CreditGrantStatus = "ACTIVE" | "DEPLETED" | "EXPIRED";
 export type CreditGrantSourceType = "PLAN_GRANT" | "PROMOTIONAL_GRANT" | "ADMIN_ADJUSTMENT";
@@ -58,6 +59,24 @@ const creditGrantSchema = new Schema<CreditGrantDocument>(
 creditGrantSchema.index({ idempotencyKey: 1 }, { unique: true });
 creditGrantSchema.index({ userId: 1, bucket: 1, status: 1, expiresAt: 1, createdAt: 1, _id: 1 });
 creditGrantSchema.index({ status: 1, bucket: 1, expiresAt: 1 });
+
+export function toCreditGrantExportDto(doc: CreditGrantDocument): CreditGrantExportDto {
+  return {
+    id: doc._id.toString(),
+    bucket: doc.bucket,
+    sourceType: doc.sourceType,
+    referenceType: doc.referenceType,
+    referenceId: doc.referenceId,
+    initialAmount: doc.initialAmount,
+    remainingAmount: doc.remainingAmount,
+    reservedAmount: doc.reservedAmount,
+    consumedAmount: doc.consumedAmount,
+    expiredAmount: doc.expiredAmount,
+    status: doc.status,
+    expiresAt: doc.expiresAt ? doc.expiresAt.toISOString() : null,
+    createdAt: doc.createdAt.toISOString()
+  };
+}
 
 export const CreditGrantModel: Model<CreditGrantDocument> =
   (mongoose.models.CreditGrant as Model<CreditGrantDocument> | undefined) ??

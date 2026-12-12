@@ -41,6 +41,11 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
       return { status: jobDoc.status };
     }
 
+    if (jobDoc.inputText === "[DELETED]") {
+      logStructured({ event: "job_scrubbed_skip", jobId, userId, status: "CANCELLED" });
+      return { status: "CANCELLED" };
+    }
+
     if (jobDoc.cancelRequested) {
       await withMongoTransaction(async (session) => {
         const updated = await HumanizationJobModel.findOneAndUpdate(
@@ -127,9 +132,14 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
         correlationId: jobId
       });
 
-      // Check cooperative cancellation before finalizing
+      // Check cooperative cancellation or account-deletion scrub before persisting any output
       const latestCheck = await HumanizationJobModel.findById(activeJob._id);
-      if (latestCheck?.cancelRequested) {
+      if (
+        !latestCheck ||
+        latestCheck.cancelRequested ||
+        latestCheck.status === "CANCELLED" ||
+        latestCheck.inputText === "[DELETED]"
+      ) {
         await withMongoTransaction(async (session) => {
           const cancelled = await HumanizationJobModel.findOneAndUpdate(
             { _id: activeJob._id, status: "PROCESSING" },
@@ -150,7 +160,31 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
 
       const outputWordCount = Math.max(1, countWords(aiResponse.text));
 
+      let committed = false;
       await withMongoTransaction(async (session) => {
+        const finalizedJob = await HumanizationJobModel.findOneAndUpdate(
+          {
+            _id: activeJob._id,
+            status: "PROCESSING",
+            cancelRequested: false,
+            inputText: { $ne: "[DELETED]" }
+          },
+          {
+            $set: {
+              status: "COMPLETED",
+              progress: 100,
+              completedAt: new Date(),
+              provider: aiResponse.provider,
+              model: aiResponse.model
+            }
+          },
+          { new: true, session }
+        );
+
+        if (!finalizedJob) {
+          return;
+        }
+
         await HumanizationResultModel.updateOne(
           { jobId },
           {
@@ -170,25 +204,17 @@ export function createHumanizerJobProcessor(deps: HumanizerProcessorDeps) {
           { upsert: true, session }
         );
 
-        await HumanizationJobModel.updateOne(
-          { _id: activeJob._id },
-          {
-            $set: {
-              status: "COMPLETED",
-              progress: 100,
-              completedAt: new Date(),
-              provider: aiResponse.provider,
-              model: aiResponse.model
-            }
-          },
-          { session }
-        );
-
         await deps.creditsService.finalizeReservation(
           activeJob.creditReservationId.toString(),
           session
         );
+        committed = true;
       });
+
+      if (!committed) {
+        logStructured({ event: "job_aborted_during_commit", jobId, userId, status: "CANCELLED" });
+        return { status: "CANCELLED" };
+      }
 
       logStructured({
         event: "job_completed",

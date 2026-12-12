@@ -41,13 +41,14 @@ test.describe("Phase 6 User Dashboard, Documents & Responsive Layout E2E", () =>
     await page.getByRole("button", { name: /Switch to dark theme/i }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
+    const e2eApiUrl = `http://localhost:${process.env.E2E_API_PORT ?? "4010"}`;
     // 4. Create a saved document via API (with browser session/CSRF) and manage it in /documents
-    await page.evaluate(async () => {
+    await page.evaluate(async (apiUrl) => {
       const csrf = document.cookie
         .split("; ")
         .find((c) => c.startsWith("xzy_csrf="))
         ?.split("=")[1];
-      await fetch("http://localhost:4000/api/v1/documents", {
+      await fetch(`${apiUrl}/api/v1/documents`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -60,7 +61,7 @@ test.describe("Phase 6 User Dashboard, Documents & Responsive Layout E2E", () =>
           humanizedText: "Natural rewritten text for dashboard document."
         })
       });
-    });
+    }, e2eApiUrl);
 
     await page
       .getByRole("navigation", { name: "Workspace" })

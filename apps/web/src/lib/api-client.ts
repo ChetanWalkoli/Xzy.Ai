@@ -78,3 +78,34 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const json = await apiFetchEnvelope<T>(path, init);
   return json.data;
 }
+
+export async function apiDownloadBlob(
+  path: string,
+  fallbackFilename: string
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`${API_ORIGIN}${path}`, {
+    method: "GET",
+    credentials: "include"
+  });
+
+  if (!response.ok) {
+    let errBody: ApiErrorResponse | null = null;
+    try {
+      errBody = (await response.json()) as ApiErrorResponse;
+    } catch {
+      errBody = null;
+    }
+    throw new ApiClientError(
+      response.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? "Request failed",
+      errBody?.error?.details
+    );
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  const filename = match?.[1] ?? fallbackFilename;
+  const blob = await response.blob();
+  return { blob, filename };
+}

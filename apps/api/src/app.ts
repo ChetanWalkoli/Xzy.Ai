@@ -7,20 +7,22 @@ import { API_ROUTES, API_V1_PREFIX } from "@xzy/api-contracts";
 import { CreditServiceError } from "@xzy/database";
 import { RazorpayHttpClient, type RazorpayGateway } from "@xzy/integrations";
 import type {
+  AccountDeletionJobPayload,
   EmailJobPayload,
   HumanizationJobPayload,
   PlanExpiryReminderPayload
 } from "@xzy/queues";
 import type { ApiErrorResponse, HealthStatusData } from "@xzy/shared-types";
 import { createCsrfMiddleware, createOriginValidationMiddleware } from "./middleware/csrf.js";
-import { type RateLimitStore } from "./middleware/rate-limit.js";
+import { createRateLimiter, type RateLimitStore } from "./middleware/rate-limit.js";
+import type { TrustProxySetting } from "./config/env.js";
 import { AuthController, type CookieConfig } from "./modules/auth/auth.controller.js";
-import { createAuthRouter } from "./modules/auth/auth.routes.js";
+import { createAuthRouter, type AuthRateLimitConfig } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { createUsersRouter } from "./modules/users/users.routes.js";
 import { AdminService } from "./modules/admin/admin.service.js";
 import { AdminController } from "./modules/admin/admin.controller.js";
-import { createAdminRouter } from "./modules/admin/admin.routes.js";
+import { createAdminRouter, type AdminRateLimitConfig } from "./modules/admin/admin.routes.js";
 import { CreditsService } from "./modules/credits/credits.service.js";
 import { CreditsController } from "./modules/credits/credits.controller.js";
 import { createCreditsRouter } from "./modules/credits/credits.routes.js";
@@ -47,8 +49,12 @@ import { createNotificationsRouter } from "./modules/notifications/notifications
 import { SupportService } from "./modules/support/support.service.js";
 import { SupportController } from "./modules/support/support.controller.js";
 import { createSupportRouter } from "./modules/support/support.routes.js";
+import { PrivacyService } from "./modules/privacy/privacy.service.js";
+import { PrivacyController } from "./modules/privacy/privacy.controller.js";
+import { createPrivacyRouter } from "./modules/privacy/privacy.routes.js";
 import type { Argon2Options } from "./utils/crypto.js";
 import { AppError, asyncHandler } from "./utils/errors.js";
+import { captureApiException } from "./utils/sentry.js";
 
 export interface HealthDependencies {
   checkDb: () => Promise<boolean>;
@@ -67,13 +73,21 @@ export interface CreateAppOptions {
   enqueueEmail: (payload: EmailJobPayload) => Promise<void>;
   enqueueHumanization?: (payload: HumanizationJobPayload) => Promise<void>;
   enqueuePlanExpiry?: (payload: PlanExpiryReminderPayload, delayMs: number) => Promise<void>;
+  enqueueAccountDeletion?: (payload: AccountDeletionJobPayload) => Promise<void>;
   razorpay?: RazorpayGateway;
   healthDeps: HealthDependencies;
   creditRolloverEnabled?: boolean;
+  trustProxy?: TrustProxySetting;
+  globalRateLimit?: { windowSeconds: number; maxRequests: number };
+  adminRateLimit?: AdminRateLimitConfig;
+  authRateLimit?: AuthRateLimitConfig;
+  blockDisposableEmails?: boolean;
+  extraDisposableEmailDomains?: string[];
 }
 
 export function createApp(options: CreateAppOptions): Express {
   const app = express();
+  app.set("trust proxy", options.trustProxy ?? false);
 
   const creditsService = new CreditsService({
     creditRolloverEnabled: options.creditRolloverEnabled ?? false
@@ -89,6 +103,8 @@ export function createApp(options: CreateAppOptions): Express {
   const notificationsController = new NotificationsController(notificationsService);
   const supportService = new SupportService(notificationsService);
   const supportController = new SupportController(supportService);
+  const privacyService = new PrivacyService(options.enqueueAccountDeletion);
+  const privacyController = new PrivacyController(privacyService, options.cookieConfig);
   const fulfillmentService = new PaymentFulfillmentService(plansService, notificationsService);
   const paymentsService = new PaymentsService(razorpay, fulfillmentService);
   const paymentsController = new PaymentsController(paymentsService);
@@ -151,6 +167,19 @@ export function createApp(options: CreateAppOptions): Express {
     });
   });
 
+  // SEC-03: Global API IP rate limit mounted AFTER /health and Razorpay webhooks.
+  const globalRateCfg = options.globalRateLimit ?? { windowSeconds: 60, maxRequests: 120 };
+  app.use(
+    API_V1_PREFIX,
+    createRateLimiter({
+      store: options.rateLimitStore,
+      prefix: "global",
+      windowSeconds: globalRateCfg.windowSeconds,
+      maxRequests: globalRateCfg.maxRequests,
+      skip: (req) => req.method === "OPTIONS"
+    })
+  );
+
   const creditsController = new CreditsController(creditsService);
   const plansController = new PlansController(plansService, () => razorpay.isConfigured());
   const humanizationsService = new HumanizationsService({
@@ -166,6 +195,8 @@ export function createApp(options: CreateAppOptions): Express {
     argon2: options.argon2,
     mfaEncryptionKey: options.mfaEncryptionKey,
     enqueueEmail: options.enqueueEmail,
+    blockDisposableEmails: options.blockDisposableEmails ?? true,
+    extraDisposableEmailDomains: options.extraDisposableEmailDomains ?? [],
     onUserRegistered: async (userId) => {
       try {
         await plansService.activateFreePlan(userId, "registration");
@@ -193,7 +224,10 @@ export function createApp(options: CreateAppOptions): Express {
   });
   const authController = new AuthController(authService, options.cookieConfig);
 
-  app.use(`${API_V1_PREFIX}/auth`, createAuthRouter(authController, options.rateLimitStore));
+  app.use(
+    `${API_V1_PREFIX}/auth`,
+    createAuthRouter(authController, options.rateLimitStore, options.authRateLimit)
+  );
   app.use(`${API_V1_PREFIX}/users`, createUsersRouter());
   app.use(`${API_V1_PREFIX}/plans`, createPlansRouter(plansController));
   app.use(
@@ -219,6 +253,10 @@ export function createApp(options: CreateAppOptions): Express {
     `${API_V1_PREFIX}/support`,
     createSupportRouter(supportController, options.rateLimitStore)
   );
+  app.use(
+    `${API_V1_PREFIX}/privacy`,
+    createPrivacyRouter(privacyController, options.rateLimitStore)
+  );
   const adminService = new AdminService();
   const adminController = new AdminController(adminService);
 
@@ -229,7 +267,9 @@ export function createApp(options: CreateAppOptions): Express {
       creditsController,
       paymentsController,
       adminController,
-      supportController
+      supportController,
+      options.rateLimitStore,
+      options.adminRateLimit
     )
   );
 
@@ -262,6 +302,11 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     const message = err instanceof Error ? err.message : "Internal server error";
+    captureApiException(err, {
+      requestId: String(res.locals.requestId),
+      method: _req.method,
+      path: _req.path
+    });
     const payload: ApiErrorResponse = {
       success: false,
       error: {

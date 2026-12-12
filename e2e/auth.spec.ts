@@ -34,7 +34,7 @@ test("complete user registration, Mailpit email verification, login, and logout 
     if (msg) {
       const detailRes = await request.get(`http://127.0.0.1:8025/api/v1/message/${msg.ID}`);
       const detail = (await detailRes.json()) as { Text: string };
-      const match = detail.Text.match(/https?:\/\/localhost:5173\/verify-email\?token=[^\s]+/);
+      const match = detail.Text.match(/https?:\/\/localhost:\d+\/verify-email\?token=[^\s]+/);
       if (match) {
         verifyUrl = match[0];
         break;

@@ -16,14 +16,22 @@ import { validateBody, validateParams } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/errors.js";
 import type { AuthController } from "./auth.controller.js";
 
-export function createAuthRouter(controller: AuthController, rateLimitStore: RateLimitStore): Router {
+export interface AuthRateLimitConfig {
+  registerMaxRequests?: number;
+}
+
+export function createAuthRouter(
+  controller: AuthController,
+  rateLimitStore: RateLimitStore,
+  rateLimitConfig?: AuthRateLimitConfig
+): Router {
   const router = Router();
 
   const registerLimiter = createRateLimiter({
     store: rateLimitStore,
     prefix: "auth:register",
     windowSeconds: 3600,
-    maxRequests: 10
+    maxRequests: rateLimitConfig?.registerMaxRequests ?? 10
   });
 
   const loginLimiter = createRateLimiter({

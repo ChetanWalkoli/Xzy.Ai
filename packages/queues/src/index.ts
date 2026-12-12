@@ -16,7 +16,8 @@ export type EmailJobType =
   | "low_credits"
   | "plan_expiring"
   | "job_failed"
-  | "support_reply";
+  | "support_reply"
+  | "deletion_update";
 
 export interface EmailJobPayload {
   type: EmailJobType;
@@ -33,6 +34,13 @@ export interface PlanExpiryReminderPayload {
   userPlanId: string;
   expectedExpiresAtIso: string;
 }
+
+export interface AccountDeletionJobPayload {
+  deletionRequestId: string;
+  userId: string;
+}
+
+export type MaintenanceJobPayload = PlanExpiryReminderPayload | AccountDeletionJobPayload;
 
 export interface HumanizationJobPayload {
   jobId: string;
@@ -59,6 +67,30 @@ export async function pingRedis(redis: Redis): Promise<boolean> {
   }
 }
 
+export const SENSITIVE_EMAIL_TYPES: ReadonlySet<EmailJobType> = new Set<EmailJobType>([
+  "verification",
+  "password_reset"
+]);
+
+export function sanitizeSensitiveText(text: string): string {
+  return text
+    .replace(/([?&](?:token|secret|code|key|password)=)[^&\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/https?:\/\/[^\s"'<>]+(?:verify-email|reset-password)[^\s"'<>]*/gi, "[REDACTED_URL]");
+}
+
+export function sanitizeEmailJobPayload(payload: EmailJobPayload): EmailJobPayload {
+  const scrubbed: EmailJobPayload = {
+    type: payload.type,
+    to: "[REDACTED]",
+    recipientName: "[REDACTED]",
+    idempotencyKey: payload.idempotencyKey
+  };
+  if (payload.subject) {
+    scrubbed.subject = sanitizeSensitiveText(payload.subject);
+  }
+  return scrubbed;
+}
+
 export function createEmailQueue(connection: Redis): Queue<EmailJobPayload> {
   return new Queue<EmailJobPayload>(QUEUE_NAMES.emailJobs, {
     connection,
@@ -68,8 +100,12 @@ export function createEmailQueue(connection: Redis): Queue<EmailJobPayload> {
         type: "exponential",
         delay: 5000
       },
-      removeOnComplete: 500,
-      removeOnFail: 1000
+      // SEC-01: Never retain completed email payloads (including actionUrls/tokens) in Redis.
+      removeOnComplete: true,
+      removeOnFail: {
+        count: 100,
+        age: 3600
+      }
     }
   });
 }
@@ -78,8 +114,13 @@ export async function enqueueEmailJob(
   queue: Queue<EmailJobPayload>,
   payload: EmailJobPayload
 ): Promise<string | undefined> {
+  const isSensitive = SENSITIVE_EMAIL_TYPES.has(payload.type);
+  const safeJobId = payload.idempotencyKey.replace(/:/g, "-");
   const job = await queue.add(payload.type, payload, {
-    jobId: payload.idempotencyKey
+    jobId: safeJobId,
+    removeOnComplete: true,
+    // SEC-01: Immediately purge permanently failed verification/password-reset jobs from Redis.
+    ...(isSensitive ? { removeOnFail: true } : {})
   });
   return job.id;
 }
@@ -112,8 +153,8 @@ export async function enqueueHumanizationJob(
   return job.id;
 }
 
-export function createMaintenanceQueue(connection: Redis): Queue<PlanExpiryReminderPayload> {
-  return new Queue<PlanExpiryReminderPayload>(QUEUE_NAMES.maintenanceJobs, {
+export function createMaintenanceQueue(connection: Redis): Queue<MaintenanceJobPayload> {
+  return new Queue<MaintenanceJobPayload>(QUEUE_NAMES.maintenanceJobs, {
     connection,
     defaultJobOptions: {
       attempts: 3,
@@ -128,7 +169,7 @@ export function createMaintenanceQueue(connection: Redis): Queue<PlanExpiryRemin
 }
 
 export async function enqueuePlanExpiryReminder(
-  queue: Queue<PlanExpiryReminderPayload>,
+  queue: Queue<MaintenanceJobPayload>,
   payload: PlanExpiryReminderPayload,
   delayMs: number
 ): Promise<string | undefined> {
@@ -136,6 +177,16 @@ export async function enqueuePlanExpiryReminder(
   const job = await queue.add("plan-expiry-reminder", payload, {
     jobId: `plan-exp-${payload.userPlanId}`,
     delay: safeDelay
+  });
+  return job.id;
+}
+
+export async function enqueueAccountDeletion(
+  queue: Queue<MaintenanceJobPayload>,
+  payload: AccountDeletionJobPayload
+): Promise<string | undefined> {
+  const job = await queue.add("account-deletion", payload, {
+    jobId: `del-${payload.deletionRequestId}`
   });
   return job.id;
 }

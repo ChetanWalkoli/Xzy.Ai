@@ -263,4 +263,58 @@ describe("Worker Humanizer Processor & Recovery (Real MongoDB rs0)", () => {
     expect(finalJob?.status).toBe("FAILED");
     expect(finalJob?.errorCode).toBe("JOB_EXPIRED");
   });
+
+  it("never persists humanized output or restores text when a job is scrubbed/cancelled by account deletion mid-flight or on retry", async () => {
+    const job = await seedJob("hum_del_race_1", 1);
+
+    // 1. Mid-flight deletion scrubs inputText & marks job CANCELLED while AI call is running
+    const midFlightProvider: AIProvider = {
+      getProviderName: () => "gemini",
+      getModelName: () => "gemini-2.5-flash",
+      humanize: vi.fn(async () => {
+        await HumanizationJobModel.updateOne(
+          { _id: job._id },
+          {
+            $set: {
+              status: "CANCELLED",
+              cancelRequested: true,
+              inputText: "[DELETED]",
+              cancelledAt: new Date()
+            }
+          }
+        );
+        return {
+          text: "Should never be persisted after deletion",
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+          inputTokens: 10,
+          outputTokens: 10,
+          durationMs: 25
+        };
+      })
+    };
+
+    const processor = createHumanizerJobProcessor({
+      aiProvider: midFlightProvider,
+      creditsService,
+      maxRetries: 2,
+      timeoutMs: 5000
+    });
+
+    const res1 = await processor({
+      data: { jobId: "hum_del_race_1", userId }
+    } as Job<HumanizationJobPayload>);
+    expect(res1.status).toBe("CANCELLED");
+    expect(await HumanizationResultModel.countDocuments({ jobId: "hum_del_race_1" })).toBe(0);
+    const afterJob = await HumanizationJobModel.findById(job._id);
+    expect(afterJob?.inputText).toBe("[DELETED]");
+
+    // 2. Subsequent retry on a scrubbed job skips AI call and restores nothing
+    const retryRes = await processor({
+      data: { jobId: "hum_del_race_1", userId }
+    } as Job<HumanizationJobPayload>);
+    expect(retryRes.status).toBe("CANCELLED");
+    expect(midFlightProvider.humanize).toHaveBeenCalledTimes(1);
+    expect(await HumanizationResultModel.countDocuments({ jobId: "hum_del_race_1" })).toBe(0);
+  });
 });

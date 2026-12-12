@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sentry/node": "^11.26.0",
     "@xzy/api-contracts": "workspace:*",
     "@xzy/database": "workspace:*",
     "@xzy/integrations": "workspace:*",

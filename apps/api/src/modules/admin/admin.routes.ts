@@ -12,6 +12,7 @@ import {
   updatePlanSchema
 } from "@xzy/validation";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { createRateLimiter, type RateLimitStore } from "../../middleware/rate-limit.js";
 import { validateBody, validateParams } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/errors.js";
 import type { CreditsController } from "../credits/credits.controller.js";
@@ -20,17 +21,53 @@ import type { PlansController } from "../plans/plans.controller.js";
 import type { SupportController } from "../support/support.controller.js";
 import type { AdminController } from "./admin.controller.js";
 
+export interface AdminRateLimitConfig {
+  readWindowSeconds: number;
+  readMaxRequests: number;
+  mutationWindowSeconds: number;
+  mutationMaxRequests: number;
+}
+
 export function createAdminRouter(
   plansController: PlansController,
   creditsController: CreditsController,
   paymentsController?: PaymentsController,
   adminController?: AdminController,
-  supportController?: SupportController
+  supportController?: SupportController,
+  rateLimitStore?: RateLimitStore,
+  rateLimitConfig?: AdminRateLimitConfig
 ): Router {
   const router = Router();
 
   router.use(asyncHandler(requireAuth));
   router.use(requireRole("admin"));
+
+  if (rateLimitStore) {
+    const cfg = rateLimitConfig ?? {
+      readWindowSeconds: 60,
+      readMaxRequests: 60,
+      mutationWindowSeconds: 900,
+      mutationMaxRequests: 30
+    };
+    const keyFn = (req: Request) => req.auth?.user._id.toString() ?? req.ip ?? "unknown";
+    const adminReadLimiter = createRateLimiter({
+      store: rateLimitStore,
+      prefix: "admin:read",
+      windowSeconds: cfg.readWindowSeconds,
+      maxRequests: cfg.readMaxRequests,
+      keyFn
+    });
+    const adminMutationLimiter = createRateLimiter({
+      store: rateLimitStore,
+      prefix: "admin:mutation",
+      windowSeconds: cfg.mutationWindowSeconds,
+      maxRequests: cfg.mutationMaxRequests,
+      keyFn,
+      skip: (req) => req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS"
+    });
+    router.use(adminReadLimiter);
+    router.use(adminMutationLimiter);
+  }
 
   router.get("/ping", (_req: Request, res: Response) => {
     res.status(200).json({

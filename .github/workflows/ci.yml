@@ -59,3 +59,33 @@ jobs:
       - name: Stop test containers
         if: always()
         run: docker compose down -v
+
+  docker-verify:
+    name: Build & Verify Production Docker Images
+    needs: validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production web image
+        run: docker build -f infrastructure/docker/Dockerfile.web -t xzy-web:ci .
+
+      - name: Build production api image
+        run: docker build -f infrastructure/docker/Dockerfile.api -t xzy-api:ci .
+
+      - name: Build production worker image
+        run: docker build -f infrastructure/docker/Dockerfile.worker -t xzy-worker:ci .
+
+      - name: Verify non-root container users
+        run: |
+          test "$(docker inspect --format '{{.Config.User}}' xzy-web:ci)" = "101"
+          test "$(docker inspect --format '{{.Config.User}}' xzy-api:ci)" = "node"
+          test "$(docker inspect --format '{{.Config.User}}' xzy-worker:ci)" = "node"
+
+      - name: Verify production images exclude secrets, sources, and test artifacts
+        run: |
+          docker run --rm --entrypoint sh xzy-api:ci -c 'test ! -f /app/.env && test ! -d /app/src && test ! -d /app/dist/tests'
+          docker run --rm --entrypoint sh xzy-worker:ci -c 'test ! -f /app/.env && test ! -d /app/src && test ! -d /app/dist/tests'
+          docker run --rm --entrypoint sh xzy-web:ci -c 'test ! -f /usr/share/nginx/html/.env && test -f /usr/share/nginx/html/index.html'

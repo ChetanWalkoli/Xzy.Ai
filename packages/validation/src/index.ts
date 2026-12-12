@@ -439,3 +439,15 @@ export type CreateSupportMessageInput = z.infer<typeof createSupportMessageSchem
 export type AdminSupportTicketsQuery = z.infer<typeof adminSupportTicketsQuerySchema>;
 export type AdminUpdateSupportTicketInput = z.infer<typeof adminUpdateSupportTicketSchema>;
 export type AdminCreateSupportMessageInput = z.infer<typeof adminCreateSupportMessageSchema>;
+
+export const createDeletionRequestSchema = z.object({
+  password: z.string().min(1, "Current password is required").max(128),
+  confirmText: z.literal("DELETE", {
+    errorMap: () => ({ message: 'Confirmation text must be exactly "DELETE"' })
+  }),
+  reason: z.string().trim().max(500).optional()
+});
+
+export type CreateDeletionRequestInput = z.infer<typeof createDeletionRequestSchema>;
+
+export * from "./disposable-emails.js";

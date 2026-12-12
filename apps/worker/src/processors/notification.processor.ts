@@ -1,5 +1,12 @@
 import type { Job } from "bullmq";
-import { NotificationModel, UserModel, UserPlanModel } from "@xzy/database";
+import {
+  NotificationModel,
+  UserModel,
+  UserPlanModel,
+  claimNotificationDispatch,
+  markNotificationDispatched,
+  releaseNotificationClaim
+} from "@xzy/database";
 import type { EmailJobPayload, PlanExpiryReminderPayload } from "@xzy/queues";
 import type { NotificationType } from "@xzy/shared-types";
 
@@ -15,6 +22,11 @@ export interface WorkerNotificationParams {
   preferenceCategory: "product" | "billing";
 }
 
+export interface EmitWorkerNotificationOptions {
+  now?: () => Date;
+  claimLeaseMs?: number;
+}
+
 function isDuplicateKeyError(err: unknown): boolean {
   return (
     typeof err === "object" &&
@@ -26,7 +38,8 @@ function isDuplicateKeyError(err: unknown): boolean {
 
 export async function emitWorkerNotification(
   params: WorkerNotificationParams,
-  enqueueEmail: (payload: EmailJobPayload) => Promise<void>
+  enqueueEmail: (payload: EmailJobPayload) => Promise<void>,
+  options?: EmitWorkerNotificationOptions
 ): Promise<boolean> {
   const user = await UserModel.findById(params.userId).select(
     "name email status notificationPreferences"
@@ -41,7 +54,7 @@ export async function emitWorkerNotification(
     inAppAll: true
   };
 
-  let created = false;
+  let createdInApp = false;
   if (prefs.inAppAll) {
     try {
       await NotificationModel.create({
@@ -52,30 +65,65 @@ export async function emitWorkerNotification(
         actionUrl: params.actionUrl,
         dedupeKey: params.dedupeKey
       });
-      created = true;
+      createdInApp = true;
     } catch (err) {
       if (isDuplicateKeyError(err)) {
-        // Already emitted for this dedupeKey; skip duplicate email too
-        return false;
+        // Already emitted in-app for this dedupeKey; allow email check only if an earlier email attempt failed.
+        createdInApp = false;
+      } else {
+        throw err;
       }
-      throw err;
     }
   }
 
   const emailAllowed =
     params.preferenceCategory === "billing" ? prefs.emailBilling : prefs.emailProduct;
+  let dispatchedEmail = false;
+
   if (emailAllowed && user.email) {
-    await enqueueEmail({
+    const now = options?.now ? options.now() : new Date();
+    const claim = await claimNotificationDispatch({
+      userId: user._id,
       type: params.type,
-      to: user.email,
-      recipientName: user.name,
-      subject: params.emailSubject,
-      eventSummary: params.emailSummary,
-      idempotencyKey: `notif-email-${params.dedupeKey}`
+      channel: "email",
+      dedupeKey: params.dedupeKey,
+      leaseMs: options?.claimLeaseMs,
+      now
     });
+
+    if (claim.claimed) {
+      try {
+        await enqueueEmail({
+          type: params.type,
+          to: user.email,
+          recipientName: user.name,
+          subject: params.emailSubject,
+          eventSummary: params.emailSummary,
+          idempotencyKey: `notif-email-${params.dedupeKey}`
+        });
+        await markNotificationDispatched({
+          userId: user._id,
+          type: params.type,
+          channel: "email",
+          dedupeKey: params.dedupeKey,
+          claimToken: claim.claimToken,
+          now: options?.now ? options.now() : new Date()
+        });
+        dispatchedEmail = true;
+      } catch (err) {
+        await releaseNotificationClaim({
+          userId: user._id,
+          type: params.type,
+          channel: "email",
+          dedupeKey: params.dedupeKey,
+          claimToken: claim.claimToken
+        }).catch(() => undefined);
+        throw err;
+      }
+    }
   }
 
-  return created || emailAllowed;
+  return createdInApp || dispatchedEmail;
 }
 
 export function createPlanExpiryReminderProcessor(

@@ -5,6 +5,7 @@ import {
   createHumanizationQueue,
   createMaintenanceQueue,
   createRedisConnection,
+  enqueueAccountDeletion,
   enqueueEmailJob,
   enqueueHumanizationJob,
   enqueuePlanExpiryReminder,
@@ -13,9 +14,16 @@ import {
 import { createApp } from "./app.js";
 import { loadApiEnv } from "./config/env.js";
 import { createRedisRateLimitStore } from "./middleware/rate-limit.js";
+import { flushApiSentry, initApiSentry } from "./utils/sentry.js";
 
 async function start(): Promise<void> {
   const env = loadApiEnv();
+  initApiSentry({
+    dsn: env.SENTRY_DSN,
+    environment: env.NODE_ENV,
+    release: env.SENTRY_RELEASE,
+    tracesSampleRate: env.SENTRY_TRACES_SAMPLE_RATE
+  });
   const redis = createRedisConnection(env.REDIS_URL);
 
   await connectDatabase(env.MONGODB_URI);
@@ -38,6 +46,11 @@ async function start(): Promise<void> {
     console.warn("[api] Razorpay credentials not set; paid checkout is disabled.");
   }
 
+  const isE2eTestMode = env.NODE_ENV === "test" && env.E2E_TEST_MODE;
+  const effectiveGlobalMax = isE2eTestMode
+    ? Math.max(env.GLOBAL_RATE_LIMIT_MAX, 2000)
+    : env.GLOBAL_RATE_LIMIT_MAX;
+
   const app = createApp({
     environment: env.NODE_ENV,
     webBaseUrl: env.WEB_BASE_URL,
@@ -55,7 +68,23 @@ async function start(): Promise<void> {
     },
     mfaEncryptionKey: env.MFA_ENCRYPTION_KEY,
     creditRolloverEnabled: env.CREDIT_ROLLOVER_ENABLED,
-    rateLimitStore: createRedisRateLimitStore(redis),
+    trustProxy: env.TRUST_PROXY_PARSED,
+    globalRateLimit: {
+      windowSeconds: env.GLOBAL_RATE_LIMIT_WINDOW_SECONDS,
+      maxRequests: effectiveGlobalMax
+    },
+    adminRateLimit: {
+      readWindowSeconds: env.ADMIN_RATE_LIMIT_WINDOW_SECONDS,
+      readMaxRequests: env.ADMIN_RATE_LIMIT_MAX,
+      mutationWindowSeconds: env.ADMIN_MUTATION_RATE_LIMIT_WINDOW_SECONDS,
+      mutationMaxRequests: env.ADMIN_MUTATION_RATE_LIMIT_MAX
+    },
+    ...(isE2eTestMode ? { authRateLimit: { registerMaxRequests: 100 } } : {}),
+    blockDisposableEmails: env.BLOCK_DISPOSABLE_EMAILS,
+    extraDisposableEmailDomains: env.EXTRA_DISPOSABLE_EMAIL_DOMAINS.split(",")
+      .map((d) => d.trim())
+      .filter(Boolean),
+    rateLimitStore: createRedisRateLimitStore(redis, env.RATE_LIMIT_KEY_PREFIX),
     enqueueEmail: async (payload) => {
       await enqueueEmailJob(emailQueue, payload);
     },
@@ -64,6 +93,9 @@ async function start(): Promise<void> {
     },
     enqueuePlanExpiry: async (payload, delayMs) => {
       await enqueuePlanExpiryReminder(maintenanceQueue, payload, delayMs);
+    },
+    enqueueAccountDeletion: async (payload) => {
+      await enqueueAccountDeletion(maintenanceQueue, payload);
     },
     razorpay,
     healthDeps: {
@@ -82,8 +114,10 @@ async function start(): Promise<void> {
       await Promise.allSettled([
         emailQueue.close(),
         humanizationQueue.close(),
+        maintenanceQueue.close(),
         disconnectDatabase(),
-        redis.quit()
+        redis.quit(),
+        flushApiSentry(2000)
       ]);
       process.exit(0);
     });
