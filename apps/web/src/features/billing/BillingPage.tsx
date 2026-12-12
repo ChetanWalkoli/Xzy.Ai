@@ -50,12 +50,14 @@ export function BillingPage() {
 
   return (
     <DashboardLayout title="Billing & Plan">
-      <div className={styles.container} style={{ padding: 0 }}>
-        <div>
-          <h1 className={styles.title}>Billing &amp; Plan</h1>
-          <p className={styles.subtitle}>
-            View your current plan assignment, upgrade options, and payment history.
-          </p>
+      <div className={styles.inShellContainer}>
+        <div className={styles.header}>
+          <div>
+            <h1 className={styles.title}>Billing &amp; Plan</h1>
+            <p className={styles.subtitle}>
+              View your current plan assignment, upgrade options, and payment history.
+            </p>
+          </div>
         </div>
 
         {checkout.message && (
@@ -70,14 +72,12 @@ export function BillingPage() {
         )}
 
         <section className={styles.panel}>
-          <h2 className={authStyles.title} style={{ fontSize: "18px" }}>
-            Current Plan
-          </h2>
+          <h2 className={authStyles.sectionTitle}>Current Plan</h2>
 
           {currentQuery.isLoading ? (
             <p className={styles.subtitle}>Loading current plan...</p>
           ) : activePlan ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "14px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
               <div>
                 <strong>{activePlan.planName}</strong>{" "}
                 <span className={styles.planBadge}>{activePlan.status}</span>
@@ -90,13 +90,15 @@ export function BillingPage() {
               </div>
               {plan && (
                 <div className={styles.subtitle}>
-                  Word limit per job: {plan.wordLimit.toLocaleString()} · Plan allowance:{" "}
-                  {plan.credits.toLocaleString()} credits
+                  Word limit per job:{" "}
+                  <span className={authStyles.mono}>{plan.wordLimit.toLocaleString()}</span> · Plan
+                  allowance:{" "}
+                  <span className={authStyles.mono}>{plan.credits.toLocaleString()}</span> credits
                 </div>
               )}
             </div>
           ) : (
-            <div>
+            <div style={{ marginTop: "8px" }}>
               <p className={styles.subtitle} style={{ marginBottom: "12px" }}>
                 You do not have an active plan yet.
               </p>
@@ -120,62 +122,65 @@ export function BillingPage() {
         </section>
 
         <section className={styles.panel}>
-          <h2 className={authStyles.title} style={{ fontSize: "18px" }}>
-            Available 30-Day Prepaid Upgrades
-          </h2>
+          <h2 className={authStyles.sectionTitle}>Available 30-Day Prepaid Upgrades</h2>
           <p className={styles.subtitle} style={{ marginBottom: "16px" }}>
-            Prepaid plans grant 30-day access with no automatic recurring charges.
+            Prepaid plans grant 30-day access with no automatic recurring charges. Unused credits
+            from a prior plan remain usable until their original expiration date.
           </p>
           <div className={styles.planGrid}>
             {plansQuery.data?.plans
               .filter((p) => p.priceInPaise > 0)
-              .map((p) => (
-                <div key={p.id} className={styles.planCard}>
-                  <div>
-                    <strong>{p.name}</strong>
-                    <div className={styles.price}>₹{(p.priceInPaise / 100).toFixed(0)}</div>
-                    <p className={styles.subtitle}>
-                      {p.credits.toLocaleString()} credits · {p.durationDays} days
-                    </p>
+              .map((p) => {
+                const isCurrent = activePlan?.planSlug === p.slug;
+                return (
+                  <div
+                    key={p.id}
+                    className={`${styles.planCard} ${
+                      p.slug === "pro" ? styles.planCardFeatured : ""
+                    } ${isCurrent ? styles.planCardActive : ""}`}
+                  >
+                    <div>
+                      <div className={authStyles.panelHeader} style={{ marginBottom: 0 }}>
+                        <strong>{p.name}</strong>
+                        {isCurrent && <span className={styles.planBadge}>Active</span>}
+                      </div>
+                      <div className={styles.price}>₹{(p.priceInPaise / 100).toFixed(0)}</div>
+                      <p className={styles.subtitle}>
+                        {p.credits.toLocaleString()} credits · {p.durationDays} days
+                      </p>
+                    </div>
+                    {!paymentsConfigured ? (
+                      <button type="button" className={authStyles.secondaryButton} disabled>
+                        Payments unavailable
+                      </button>
+                    ) : !emailVerified ? (
+                      <Link to="/security" className={authStyles.secondaryButton}>
+                        Verify email first
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className={authStyles.button}
+                        disabled={checkout.isBusy}
+                        onClick={() => void checkout.startCheckout(p)}
+                      >
+                        {checkout.activePlanId === p.id && checkout.isBusy
+                          ? "Processing..."
+                          : `Buy ${p.name}`}
+                      </button>
+                    )}
                   </div>
-                  {!paymentsConfigured ? (
-                    <button type="button" className={authStyles.secondaryButton} disabled>
-                      Payments unavailable
-                    </button>
-                  ) : !emailVerified ? (
-                    <Link
-                      to="/security"
-                      className={authStyles.secondaryButton}
-                      style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
-                    >
-                      Verify email first
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      className={authStyles.button}
-                      disabled={checkout.isBusy}
-                      onClick={() => void checkout.startCheckout(p)}
-                    >
-                      {checkout.activePlanId === p.id && checkout.isBusy
-                        ? "Processing..."
-                        : `Buy ${p.name}`}
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
           </div>
         </section>
 
         <section className={styles.panel}>
-          <div className={styles.header} style={{ marginBottom: "16px" }}>
-            <h2 className={authStyles.title} style={{ fontSize: "18px", margin: 0 }}>
-              Payment History
-            </h2>
+          <div className={authStyles.panelHeader}>
+            <h2 className={authStyles.sectionTitle}>Payment History</h2>
             <select
               aria-label="Filter payments by status"
               className={authStyles.input}
-              style={{ width: "200px" }}
               value={statusFilter}
               onChange={(e) => {
                 setPage(1);

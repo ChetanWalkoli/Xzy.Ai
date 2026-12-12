@@ -27,6 +27,7 @@ import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { SupportTicketsPage } from "../features/support/SupportTicketsPage";
 import { SupportTicketDetailPage } from "../features/support/SupportTicketDetailPage";
 import { PrivacyPage } from "../features/privacy/PrivacyPage";
+import { HomePage } from "../features/marketing/HomePage";
 
 const queryClient = new QueryClient();
 
@@ -35,7 +36,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Navigate to="/pricing" replace />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />

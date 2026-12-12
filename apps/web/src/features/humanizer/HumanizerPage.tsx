@@ -4,8 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { HumanizationJobStatus } from "@xzy/shared-types";
 import { calculateCreditsFromWords, countWords } from "@xzy/validation";
 import { DashboardLayout } from "../../components/DashboardLayout";
+import { Icon } from "../../components/ui/Icon";
 import { ApiClientError } from "../../lib/api-client";
 import { useHumanizerStore } from "../../stores/humanizer.store";
+import { useUiStore } from "../../stores/ui.store";
 import { authApi } from "../auth/auth.api";
 import { billingApi } from "../billing/billing.api";
 import { dashboardApi } from "../dashboard/dashboard.api";
@@ -16,8 +18,17 @@ import styles from "./HumanizerPages.module.scss";
 
 const ACTIVE_STATUSES = new Set<HumanizationJobStatus>(["PENDING", "QUEUED", "PROCESSING"]);
 
+function jobStatusClass(status: HumanizationJobStatus): string {
+  if (status === "COMPLETED") return `${styles.statusBadge} ${styles.statusCompleted}`;
+  if (status === "FAILED" || status === "CANCELLED") {
+    return `${styles.statusBadge} ${styles.statusFailed}`;
+  }
+  return `${styles.statusBadge} ${styles.statusRunning}`;
+}
+
 export function HumanizerPage() {
   const queryClient = useQueryClient();
+  const pushToast = useUiStore((s) => s.pushToast);
   const { activeJobId, draftText, settings, setActiveJobId, setDraftText, setSettings } =
     useHumanizerStore();
 
@@ -26,6 +37,7 @@ export function HumanizerPage() {
   const [showCompare, setShowCompare] = useState(false);
   const [docTitle, setDocTitle] = useState("");
   const [docSavedMsg, setDocSavedMsg] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"input" | "output">("input");
 
   const saveDocMutation = useMutation({
     mutationFn: () =>
@@ -39,6 +51,7 @@ export function HumanizerPage() {
     onSuccess: async () => {
       setDocTitle("");
       setDocSavedMsg("Saved to My Documents.");
+      pushToast("Saved to My Documents.", "success");
       await queryClient.invalidateQueries({ queryKey: ["documents"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard", "overview"] });
     }
@@ -97,7 +110,9 @@ export function HumanizerPage() {
     onSuccess: async (data) => {
       setEditableOutput("");
       setShowCompare(false);
+      setDocSavedMsg(null);
       setActiveJobId(data.job.jobId);
+      setMobilePane("output");
       await queryClient.invalidateQueries({ queryKey: ["credits"] });
     }
   });
@@ -132,23 +147,25 @@ export function HumanizerPage() {
     if (!editableOutput) return;
     await navigator.clipboard.writeText(editableOutput);
     setCopied(true);
+    pushToast("Humanized output copied to clipboard.", "success");
     setTimeout(() => setCopied(false), 2000);
   }
 
+  const outputIsActive = isRunning || Boolean(editableOutput) || job?.status === "FAILED";
+
   return (
     <DashboardLayout title="AI Humanizer">
-      <div className={styles.container} style={{ padding: 0 }}>
+      <div className={styles.container}>
         <div className={styles.headerRow}>
           <div>
-            <h1 className={authStyles.title} style={{ margin: 0 }}>
-              AI Humanizer
-            </h1>
-            <p className={authStyles.subtitle} style={{ margin: "4px 0 0" }}>
+            <h1 className={styles.title}>AI Humanizer</h1>
+            <p className={styles.subtitle}>
               Improve naturalness, flow, and clarity while preserving your original meaning.
             </p>
           </div>
-          <Link to="/humanizer/history" className={authStyles.secondaryButton} style={{ lineHeight: "34px", textDecoration: "none" }}>
-            View History
+          <Link to="/humanizer/history" className={authStyles.secondaryButton}>
+            <Icon name="history" size={16} />
+            <span>View History</span>
           </Link>
         </div>
 
@@ -159,9 +176,101 @@ export function HumanizerPage() {
           </div>
         )}
 
+        {/* Compact editorial control strip */}
+        <div className={styles.controlsStrip} aria-label="Humanization controls">
+          <div className={styles.controlsGrid}>
+            <div className={styles.controlField}>
+              <label htmlFor="hum-tone" className={styles.controlLabel}>
+                Tone
+              </label>
+              <select
+                id="hum-tone"
+                className={styles.controlSelect}
+                value={settings.tone}
+                onChange={(e) => setSettings({ tone: e.target.value as typeof settings.tone })}
+              >
+                <option value="natural">Natural</option>
+                <option value="professional">Professional</option>
+                <option value="casual">Casual</option>
+                <option value="academic">Academic</option>
+              </select>
+            </div>
+
+            <div className={styles.controlField}>
+              <label htmlFor="hum-style" className={styles.controlLabel}>
+                Style
+              </label>
+              <select
+                id="hum-style"
+                className={styles.controlSelect}
+                value={settings.style}
+                onChange={(e) => setSettings({ style: e.target.value as typeof settings.style })}
+              >
+                <option value="balanced">Balanced</option>
+                <option value="conversational">Conversational</option>
+                <option value="concise">Concise</option>
+              </select>
+            </div>
+
+            <div className={styles.controlField}>
+              <label htmlFor="hum-strength" className={styles.controlLabel}>
+                Strength
+              </label>
+              <select
+                id="hum-strength"
+                className={styles.controlSelect}
+                value={settings.strength}
+                onChange={(e) =>
+                  setSettings({ strength: e.target.value as typeof settings.strength })
+                }
+              >
+                <option value="light">Light</option>
+                <option value="medium">Medium</option>
+                <option value="strong">Strong</option>
+              </select>
+            </div>
+          </div>
+
+          <div className={styles.metaBar}>
+            <span>
+              Available: <strong className={authStyles.mono}>{availableCredits}</strong> cr
+            </span>
+            <span>·</span>
+            <span>
+              Est. cost: <strong className={authStyles.mono}>{estimatedCredits}</strong> cr
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile pane switcher (visible <= 960px only) */}
+        <div className={styles.mobileTabs} role="tablist" aria-label="Editor panes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === "input"}
+            className={`${styles.mobileTabBtn} ${mobilePane === "input" ? styles.mobileTabActive : ""}`}
+            onClick={() => setMobilePane("input")}
+          >
+            Original ({inputWords}w)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === "output"}
+            className={`${styles.mobileTabBtn} ${mobilePane === "output" ? styles.mobileTabActive : ""}`}
+            onClick={() => setMobilePane("output")}
+          >
+            Output {job ? `· ${job.status}` : ""}
+          </button>
+        </div>
+
         <div className={styles.workspaceGrid}>
-          {/* LEFT PANEL: INPUT & SETTINGS */}
-          <section className={styles.panel}>
+          {/* LEFT PANEL: INPUT */}
+          <section
+            className={`${styles.panel} ${!outputIsActive ? styles.panelActive : ""} ${
+              mobilePane === "output" ? styles.mobilePaneHidden : ""
+            }`}
+          >
             <div className={styles.panelHeader}>
               <h2 className={styles.panelTitle}>Original Text</h2>
               <button
@@ -172,63 +281,6 @@ export function HumanizerPage() {
               >
                 Clear
               </button>
-            </div>
-
-            <div className={styles.controlsGrid}>
-              <div className={authStyles.field}>
-                <label htmlFor="hum-tone" className={authStyles.label}>
-                  Tone
-                </label>
-                <select
-                  id="hum-tone"
-                  className={authStyles.input}
-                  value={settings.tone}
-                  onChange={(e) =>
-                    setSettings({ tone: e.target.value as typeof settings.tone })
-                  }
-                >
-                  <option value="natural">Natural</option>
-                  <option value="professional">Professional</option>
-                  <option value="casual">Casual</option>
-                  <option value="academic">Academic</option>
-                </select>
-              </div>
-
-              <div className={authStyles.field}>
-                <label htmlFor="hum-style" className={authStyles.label}>
-                  Style
-                </label>
-                <select
-                  id="hum-style"
-                  className={authStyles.input}
-                  value={settings.style}
-                  onChange={(e) =>
-                    setSettings({ style: e.target.value as typeof settings.style })
-                  }
-                >
-                  <option value="balanced">Balanced</option>
-                  <option value="conversational">Conversational</option>
-                  <option value="concise">Concise</option>
-                </select>
-              </div>
-
-              <div className={authStyles.field}>
-                <label htmlFor="hum-strength" className={authStyles.label}>
-                  Strength
-                </label>
-                <select
-                  id="hum-strength"
-                  className={authStyles.input}
-                  value={settings.strength}
-                  onChange={(e) =>
-                    setSettings({ strength: e.target.value as typeof settings.strength })
-                  }
-                >
-                  <option value="light">Light</option>
-                  <option value="medium">Medium</option>
-                  <option value="strong">Strong</option>
-                </select>
-              </div>
             </div>
 
             <TipTapEditor value={draftText} onChange={setDraftText} disabled={isRunning} />
@@ -267,26 +319,41 @@ export function HumanizerPage() {
               disabled={!canSubmit}
               onClick={() => submitMutation.mutate()}
             >
-              {submitMutation.isPending
-                ? "Submitting..."
-                : isRunning
-                  ? `Processing (${job?.status})...`
-                  : "Humanize Text"}
+              <Icon name="pen" size={16} />
+              <span>
+                {submitMutation.isPending
+                  ? "Submitting..."
+                  : isRunning
+                    ? `Processing (${job?.status})...`
+                    : "Humanize Text"}
+              </span>
             </button>
           </section>
 
           {/* RIGHT PANEL: OUTPUT & STATUS */}
-          <section className={styles.panel}>
+          <section
+            className={`${styles.panel} ${outputIsActive ? styles.panelActive : ""} ${
+              mobilePane === "input" ? styles.mobilePaneHidden : ""
+            }`}
+          >
             <div className={styles.panelHeader}>
               <h2 className={styles.panelTitle}>Humanized Output</h2>
-              {job && <span className={styles.statusBadge}>{job.status}</span>}
+              {job && <span className={jobStatusClass(job.status)}>{job.status}</span>}
             </div>
 
             {isRunning && (
               <div className={authStyles.alertSuccess} role="status">
-                Job <span className={authStyles.mono}>{job?.jobId}</span> is {job?.status} (
-                {job?.progress ?? 0}%)...
-                <div style={{ marginTop: "8px" }}>
+                <div>
+                  Job <span className={authStyles.mono}>{job?.jobId}</span> is {job?.status} (
+                  {job?.progress ?? 0}%)...
+                </div>
+                <div className={styles.progressTrack} aria-hidden="true" style={{ marginTop: "8px" }}>
+                  <div
+                    className={styles.progressFill}
+                    style={{ width: `${Math.max(8, Math.min(100, job?.progress ?? 12))}%` }}
+                  />
+                </div>
+                <div style={{ marginTop: "10px" }}>
                   <button
                     type="button"
                     className={authStyles.dangerButton}
@@ -305,7 +372,7 @@ export function HumanizerPage() {
                   Processing failed ({job.errorCode ?? "ERROR"}):{" "}
                   {job.errorMessage ?? "Credits have been refunded."}
                 </div>
-                <div style={{ marginTop: "8px" }}>
+                <div style={{ marginTop: "10px" }}>
                   <button
                     type="button"
                     className={authStyles.secondaryButton}
@@ -350,12 +417,16 @@ export function HumanizerPage() {
 
                 <div className={styles.actionsRow}>
                   <button type="button" className={authStyles.button} onClick={handleCopy}>
-                    {copied ? "Copied!" : "Copy Output"}
+                    <Icon name={copied ? "check" : "copy"} size={15} />
+                    <span>{copied ? "Copied!" : "Copy Output"}</span>
                   </button>
                   <button
                     type="button"
                     className={authStyles.secondaryButton}
-                    onClick={() => setDraftText(editableOutput)}
+                    onClick={() => {
+                      setDraftText(editableOutput);
+                      setMobilePane("input");
+                    }}
                   >
                     Replace Input
                   </button>
@@ -380,7 +451,7 @@ export function HumanizerPage() {
                 </div>
 
                 <form
-                  style={{ display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" }}
+                  className={styles.saveRow}
                   onSubmit={(e) => {
                     e.preventDefault();
                     setDocSavedMsg(null);
@@ -398,16 +469,15 @@ export function HumanizerPage() {
                   <button
                     type="submit"
                     className={authStyles.secondaryButton}
-                    style={{ width: "auto", padding: "0 14px" }}
                     disabled={saveDocMutation.isPending}
                   >
                     {saveDocMutation.isPending ? "Saving..." : "Save as Document"}
                   </button>
                 </form>
                 {docSavedMsg && (
-                  <div className={authStyles.alertSuccess} role="status" style={{ marginTop: "8px" }}>
+                  <div className={authStyles.alertSuccess} role="status">
                     {docSavedMsg}{" "}
-                    <Link to="/documents" style={{ color: "inherit", fontWeight: 600 }}>
+                    <Link to="/documents" className={authStyles.link}>
                       View in My Documents
                     </Link>
                   </div>
@@ -416,11 +486,11 @@ export function HumanizerPage() {
                 {showCompare && resultQuery.data && (
                   <div className={styles.compareBox}>
                     <div>
-                      <strong>Original</strong>
+                      <div className={styles.compareColLabel}>Original</div>
                       <p>{resultQuery.data.result.originalText}</p>
                     </div>
                     <div>
-                      <strong>Humanized</strong>
+                      <div className={styles.compareColLabel}>Humanized</div>
                       <p>{editableOutput}</p>
                     </div>
                   </div>
@@ -429,7 +499,8 @@ export function HumanizerPage() {
             ) : (
               !isRunning && (
                 <div className={styles.emptyOutput}>
-                  Submit text on the left to generate a natural, readable rewrite.
+                  <Icon name="pen" size={20} />
+                  <span>Submit text on the left to generate a natural, readable rewrite.</span>
                 </div>
               )
             )}

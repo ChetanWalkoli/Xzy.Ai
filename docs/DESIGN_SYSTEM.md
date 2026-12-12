@@ -1,87 +1,85 @@
 # xzy.ai — Design System Specification
 
-**Document Version:** 1.0  
-**Status:** Phase 0 Baseline  
-**Styling Stack:** SCSS Modules + CSS Custom Properties (Light & Dark Themes)
-
-> **Note:** Do not implement React UI components in Phase 0.
+**Document Version:** 2.0  
+**Status:** Implemented (Phase 2 Frontend Redesign & Unslop)  
+**Styling Stack:** SCSS Modules + CSS Custom Properties (`apps/web/src/styles/globals.scss`)
 
 ---
 
-## 1. Brand & Visual Direction
-- **Wordmark:** Always lowercase `xzy.ai` with a clean geometric monogram.
-- **Aesthetic:** Serious, editorial-grade SaaS productivity workspace—high contrast, restrained color, crisp borders, and clear typographic hierarchy.
-- **Explicitly Avoid:** Neon glows, rainbow/purple AI gradients, decorative 3D blobs, heavy glassmorphism, emoji-stuffed labels, or gratuitous animations.
+## 1. Brand & Visual Direction — "Copy Editor's Desk"
+
+- **Wordmark:** Always lowercase `xzy.ai`, paired with a vertical `3px × 16px` muted-teal proof mark (`--accent-primary`).
+- **Character:** Editorial, calm, exact. Designed around the look and clarity of a high-craft writing desk and modern publication workspace.
+- **Signature Detail (Editor's Proof Rule):** A crisp `2px` muted-teal vertical margin rule marking the active navigation item, active writing pane in the Humanizer, interactive proof sheet on the landing page, unread notifications, and primary account KPI card — paired with `IBM Plex Mono` `tabular-nums` readouts.
+- **Explicitly Avoided:** Neon glows, purple/indigo AI gradients, gradient text, decorative blobs, heavy glassmorphism, emoji navigation labels, and ungrounded marketing claims.
 
 ---
 
 ## 2. Color Tokens (CSS Custom Properties)
 
-| Token | Light Mode *(Initial)* | Dark Mode *(Initial)* | Usage |
+Implemented in [`apps/web/src/styles/globals.scss`](../apps/web/src/styles/globals.scss) with pre-paint theme hydration in [`apps/web/index.html`](../apps/web/index.html) (`xzy_theme` in `localStorage`) and synchronized state in [`apps/web/src/stores/ui.store.ts`](../apps/web/src/stores/ui.store.ts).
+
+| Token | Light ("Warm Paper") | Dark ("Evening Desk") | Usage |
 |---|---|---|---|
-| `--bg-canvas` | `#F7F8FA` | `#0F1115` | App background |
-| `--bg-surface` | `#FFFFFF` | `#161920` | Cards, panels, editor |
-| `--bg-subtle` | `#F0F2F6` | `#1E222B` | Hover states, table headers |
-| `--text-primary` | `#17191D` | `#F2F4F8` | Headings, body copy |
-| `--text-secondary` | `#717784` | `#9CA3AF` | Captions, metadata |
-| `--accent-primary` | `#3478F6` | `#4C8DFF` | Primary CTAs, active nav, focus rings |
-| `--border-default` | `#E6E9EF` | `#272C36` | Card/input/table borders |
-| `--status-success` | `#16865B` | `#22A874` | Captured payments, valid states |
-| `--status-warning` | `#D58B27` | `#E59F3C` | Low credits, pending states |
-| `--status-error` | `#D94B4B` | `#EB6363` | Failed jobs, destructive actions |
+| `--bg-canvas` | `#F7F5F0` | `#141514` | Primary page background |
+| `--bg-sidebar` | `#F1EEE7` | `#101110` | Recessed workspace sidebar |
+| `--bg-surface` | `#FCFBF8` | `#1B1D1B` | Elevated panels, cards, editor sheets |
+| `--bg-subtle` | `#ECE8DF` | `#242724` | Table headers, meta bars, hover fill |
+| `--text-primary` | `#202321` | `#EFEDE7` | Headings, body prose, values |
+| `--text-secondary` | `#565A56` | `#A6AAA4` | Descriptions, labels, nav items |
+| `--text-muted` | `#6B6F6A` | `#8C918A` | Timestamps, secondary metadata |
+| `--border-default` | `#E4E0D7` | `#282C28` | Card, list, and table hairlines |
+| `--border-strong` | `#CFC9BC` | `#393E39` | Inputs, secondary buttons, dividers |
+| `--accent-primary` | `#3F635A` | `#7FA99E` | Proof rule, active focus, primary links |
+| `--accent-clay` | `#B97856` | `#D49472` | Restrained secondary accent (featured plan top rule, internal note rule) |
+| `--btn-primary-bg` | `#3F635A` | `#EFEDE7` | Primary CTA background |
+| `--btn-primary-text` | `#FCFBF8` | `#141514` | Primary CTA text (WCAG AA compliant) |
+| `--status-success` | `#2E6F54` | `#5DB88E` | Verified, completed, captured states |
+| `--status-warning` | `#9F641D` | `#E0A458` | Pending, queued, low-credit warnings |
+| `--status-error` | `#B43E35` | `#E06B62` | Failed jobs, destructive confirmation actions |
 
 ---
 
 ## 3. Typography & Spacing
 
-### 3.1 Font Families
-- **UI & Prose:** `Inter`, system-ui, sans-serif
-- **Technical / Metrics / Credit Counts:** `IBM Plex Mono`, monospace (with `tabular-nums` for credit balances, word counts, and currency tables)
+### 3.1 Font Families (Loaded in `apps/web/index.html`)
+- **Editorial Display Headings (`--font-display`):** `Newsreader`, Georgia, serif — reserved selectively for `h1` page titles and marketing section headlines.
+- **UI & Long-Form Prose (`--font-sans`):** `Instrument Sans`, system-ui, sans-serif — controls, navigation, forms, body copy, and editor text.
+- **Technical & Tabular Data (`--font-mono`):** `IBM Plex Mono`, monospace — word counts, credit balances, timestamps, order IDs, token metrics, and chart axes (always with `font-variant-numeric: tabular-nums`).
 
-### 3.2 Type Scale
-- `text-xs`: `12px / 1.4` (badges, table metadata)
-- `text-sm`: `14px / 1.5` (controls, sidebar nav, table cells)
-- `text-base`: `16px / 1.6` (editor prose, body copy)
-- `text-lg`: `18px / 1.4` (section headers)
-- `text-xl`: `24px / 1.3` (page titles)
-- `text-2xl`: `32px / 1.2` (landing hero / KPI figures)
-
-### 3.3 Spacing & Radius Scale
-- **Spacing (4px base):** `4, 8, 12, 16, 24, 32, 48, 64` px.
-- **Border Radius:** `6px` (inputs, buttons), `8px` (cards, dropdowns), `12px` (dialogs, editor panels). Consistent across all surfaces.
+### 3.2 Spacing, Control Heights & Radius Scale
+- **Spacing (4px base):** `--space-1` (`4px`) through `--space-16` (`64px`).
+- **Control Heights:** `--control-sm: 32px` (compact table actions/selects), `--control-md: 38px` (standard buttons/inputs), `--control-lg: 44px`.
+- **Nested Border Radii:** `--radius-xs: 4px`, `--radius-sm: 6px`, `--radius-md: 8px`, `--radius-lg: 12px`, `--radius-xl: 14px`.
+- **Motion:** Standard curve `--ease-standard: cubic-bezier(0.22, 1, 0.36, 1)`, durations `120ms` / `180ms` / `240ms`, with global `@media (prefers-reduced-motion: reduce)` disablement.
 
 ---
 
-## 4. Layout & Breakpoints
+## 4. Iconography
+
+- **Zero-Dependency Internal Line Icon Set:** [`apps/web/src/components/ui/Icon.tsx`](../apps/web/src/components/ui/Icon.tsx) provides 30 uniform `16px`/`18px` stroke icons (`strokeWidth={1.6}`, `currentColor`, `aria-hidden="true"`).
+- No third-party icon packages or Unicode symbol placeholders are used for navigation or controls.
+
+---
+
+## 5. Layout, Shells & Breakpoints
 
 | Breakpoint | Width | Navigation & Workspace Behavior |
 |---|---|---|
-| **Mobile** | `< 768px` | Drawer/bottom-sheet nav; Humanizer uses tabbed Input/Output view |
-| **Tablet** | `768px – 1023px` | Collapsible sidebar; stacked or compact side-by-side workspace |
-| **Laptop** | `1024px – 1439px` | Fixed `240px` left sidebar; side-by-side Humanizer panes |
-| **Desktop** | `>= 1440px` | Fixed `240px` sidebar; max-width `1280px` content container |
+| **Mobile** | `<= 640px` | Single-row non-wrapping topbar (`56px`), slide-over drawer with close button & footer sign-out; Humanizer uses accessible Input/Output tabs (`role="tablist"`) |
+| **Tablet** | `641px – 1023px` | Slide-over drawer navigation (`< 1024px`), 2-column KPI grid, responsive Humanizer tabs (`<= 960px`) |
+| **Laptop** | `1024px – 1439px` | Fixed `248px` recessed sidebar (`--bg-sidebar`); side-by-side Humanizer panes |
+| **Desktop** | `>= 1440px` | Fixed `248px` sidebar; `1320px` max-width centered content container |
 
-### Navigation Structure
-- **User Sidebar:** `Overview`, `Humanizer`, `My Documents` | *Account:* `Subscription`, `Usage & Credits`, `Payments` | *Support:* `Notifications`, `Help & Support` | *Settings:* `Profile`, `Security`, `Privacy`.
-- **Admin Sidebar:** `Overview` | *Management:* `Users`, `Plans`, `Payments`, `Credits` | *Operations:* `AI Jobs`, `Usage Analytics` | *CX:* `Support Tickets` | *System:* `Audit Logs`, `Configuration`.
-
----
-
-## 5. Core Components & Interaction States
-
-- **Buttons:** Variants (`primary`, `secondary`, `ghost`, `danger`), sizes (`sm`, `md`, `lg`), explicit `loading` (spinner + disabled) and `disabled` states.
-- **Inputs & Selects:** Visible `<label>`, helper/error text bound via `aria-describedby`, `40px` standard height, `2px` `--accent-primary` focus ring.
-- **Cards:** `1px solid var(--border-default)`, `--bg-surface`, `16px–24px` padding—no drop-shadow clutter.
-- **Dialogs:** Focus-trapped modal with `Escape` to close; **mandatory confirmation dialog** for destructive actions (account deletion, document deletion, user suspension, refunds).
-- **Tables:** Compact row density (`44px` row height), sticky header on scroll, server-side pagination controls, sortable column indicators.
-- **States:**
-  - **Loading:** Skeleton placeholders matching layout geometry (no layout shift).
-  - **Empty:** Clear explanation + single primary action (e.g., *"No saved documents yet — Open Humanizer"*).
-  - **Error:** Inline alert banner with actionable message and `Retry` button.
+### Application Shells
+- **User Workspace (`DashboardLayout.tsx`):** Grouped navigation (`Workspace`, `Account`, `Settings`), live credit counter pill, unread notification badge, theme toggle, and non-shifting `<ToastViewport />`.
+- **Admin Console (`AdminLayout.tsx`):** `Admin` monospace badge, `Admin MFA Active` status indicator, grouped navigation (`Operations`, `Workspace`), and full parity across Light and Dark themes.
+- **Public & Auth (`AuthLayout.tsx`, `HomePage.tsx`, `PricingPage.tsx`):** Editorial topbar with brand mark, rag-paper centered auth cards with `2px` teal top accent, and asymmetric marketing hero with interactive draft proof sheet.
 
 ---
 
-## 6. Accessibility Requirements
-- WCAG 2.1 AA contrast (`>= 4.5:1` for normal text, `>= 3:1` for large text/UI controls).
-- Full keyboard navigation (`Tab`, `Shift+Tab`, `Enter`, `Escape`) with visible `:focus-visible` outlines.
-- Semantic landmarks (`<header>`, `<nav>`, `<main>`, `<aside>`) and `aria-live="polite"` regions for Humanizer job status updates.
+## 6. Accessibility Guarantees
+
+- WCAG 2.1 AA contrast across Light and Dark themes.
+- Explicit `:focus-visible` outlines (`2px solid var(--accent-primary)` with `2px` offset) and `prefers-reduced-motion` compliance.
+- Semantic landmarks (`<header>`, `<nav>`, `<main>`, `<aside>`), `aria-current="page"` on active navigation links, `role="tablist"`/`role="tab"` on mobile editor tabs and analytics metric tabs, `role="dialog"` + `Escape` dismissal on destructive modals, and `aria-live="polite"` toast notifications.

@@ -173,18 +173,8 @@ export function PrivacyPage() {
           </div>
 
           {exportSuccess && (
-            <div
-              role="status"
-              style={{
-                padding: "10px 14px",
-                borderRadius: "6px",
-                background: "var(--status-success-bg)",
-                color: "var(--status-success-text)",
-                fontSize: "13px",
-                marginBottom: "12px"
-              }}
-            >
-              {exportSuccess}
+            <div className={styles.successBanner} role="status" style={{ marginBottom: "12px" }}>
+              <span>{exportSuccess}</span>
             </div>
           )}
 
@@ -235,16 +225,22 @@ export function PrivacyPage() {
               </div>
               <div className={styles.listRow}>
                 <span>Requested At</span>
-                <span>{new Date(deletionRequest.createdAt).toLocaleString()}</span>
+                <span className={styles.mono}>
+                  {new Date(deletionRequest.createdAt).toLocaleString()}
+                </span>
               </div>
               <div className={styles.listRow}>
                 <span>Scheduled For</span>
-                <span>{new Date(deletionRequest.scheduledFor).toLocaleString()}</span>
+                <span className={styles.mono}>
+                  {new Date(deletionRequest.scheduledFor).toLocaleString()}
+                </span>
               </div>
               {deletionRequest.completedAt && (
                 <div className={styles.listRow}>
                   <span>Completed At</span>
-                  <span>{new Date(deletionRequest.completedAt).toLocaleString()}</span>
+                  <span className={styles.mono}>
+                    {new Date(deletionRequest.completedAt).toLocaleString()}
+                  </span>
                 </div>
               )}
               {deletionRequest.reason && (
@@ -256,7 +252,7 @@ export function PrivacyPage() {
               {deletionRequest.summary && (
                 <div className={styles.listRow}>
                   <span>Processing Summary</span>
-                  <span>
+                  <span className={styles.mono}>
                     {deletionRequest.summary.documentsDeleted} documents deleted ·{" "}
                     {deletionRequest.summary.jobsScrubbed} jobs scrubbed ·{" "}
                     {deletionRequest.summary.sessionsRevoked} sessions revoked
@@ -269,13 +265,15 @@ export function PrivacyPage() {
 
         {/* Section D: Privacy Information */}
         <section className={styles.panel} aria-labelledby="privacy-info-heading">
-          <h2 id="privacy-info-heading" className={styles.panelTitle}>
-            How Your Data Is Handled
-          </h2>
-          <div className={styles.list} style={{ marginTop: "12px" }}>
+          <div className={styles.panelHeader}>
+            <h2 id="privacy-info-heading" className={styles.panelTitle}>
+              How Your Data Is Handled
+            </h2>
+          </div>
+          <div className={styles.list}>
             <div className={styles.listRow}>
               <div>
-                <strong>Exported data</strong>
+                <div className={styles.rowTitle}>Exported data</div>
                 <div className={styles.subtitle}>
                   Profile details, session metadata, plans, credit history, payment history, saved
                   documents, humanization history, notifications, and your public support messages.
@@ -284,7 +282,7 @@ export function PrivacyPage() {
             </div>
             <div className={styles.listRow}>
               <div>
-                <strong>Deleted on account deletion</strong>
+                <div className={styles.rowTitle}>Deleted on account deletion</div>
                 <div className={styles.subtitle}>
                   Saved documents, notifications, generated humanization output results, and active
                   sessions are permanently removed or revoked.
@@ -293,7 +291,7 @@ export function PrivacyPage() {
             </div>
             <div className={styles.listRow}>
               <div>
-                <strong>Anonymized on account deletion</strong>
+                <div className={styles.rowTitle}>Anonymized on account deletion</div>
                 <div className={styles.subtitle}>
                   Your account profile (name, email, credentials, and MFA configuration),
                   humanization input text, and user-authored support message content are anonymized
@@ -303,7 +301,7 @@ export function PrivacyPage() {
             </div>
             <div className={styles.listRow}>
               <div>
-                <strong>Records retained in anonymized form</strong>
+                <div className={styles.rowTitle}>Records retained in anonymized form</div>
                 <div className={styles.subtitle}>
                   Payment records, append-only credit ledger entries, and system audit logs may be
                   retained in anonymized form for accounting, billing reconciliation, and statutory
@@ -313,11 +311,14 @@ export function PrivacyPage() {
             </div>
             <div className={styles.listRow}>
               <div>
-                <strong>Privacy Policy &amp; Support</strong>
+                <div className={styles.rowTitle}>Privacy Policy &amp; Support</div>
                 <div className={styles.subtitle}>
                   The published Privacy Policy will be available on the xzy.ai website prior to
                   commercial launch. For privacy-related questions, please contact our team via{" "}
-                  <Link to="/support">Help &amp; Support</Link>.
+                  <Link to="/support" className={styles.sectionLink}>
+                    Help &amp; Support
+                  </Link>
+                  .
                 </div>
               </div>
             </div>
@@ -326,17 +327,12 @@ export function PrivacyPage() {
 
         {/* Section B: Destructive Account Deletion */}
         <section
-          className={styles.panel}
+          className={`${styles.panel} ${styles.panelDanger}`}
           aria-labelledby="privacy-delete-heading"
-          style={{ borderColor: "var(--status-error-text)" }}
         >
           <div className={styles.panelHeader}>
             <div>
-              <h2
-                id="privacy-delete-heading"
-                className={styles.panelTitle}
-                style={{ color: "var(--status-error-text)" }}
-              >
+              <h2 id="privacy-delete-heading" className={styles.panelTitleDanger}>
                 Delete Account
               </h2>
               <p className={styles.subtitle}>
@@ -372,39 +368,35 @@ export function PrivacyPage() {
             aria-labelledby="delete-account-modal-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2
-              id="delete-account-modal-title"
-              className={styles.panelTitle}
-              style={{ color: "var(--status-error-text)" }}
-            >
+            <h2 id="delete-account-modal-title" className={styles.panelTitleDanger}>
               Confirm Permanent Account Deletion
             </h2>
-            <p className={styles.subtitle} style={{ marginTop: "6px" }}>
+            <p className={styles.subtitle}>
               This action cannot be undone. All active sessions will be revoked immediately and you
               will be signed out.
             </p>
 
-            <form onSubmit={handleConfirmDeletion} className={styles.stack} style={{ gap: "12px", marginTop: "14px" }}>
-              <label style={{ fontSize: "13px" }}>
+            <form onSubmit={handleConfirmDeletion} className={styles.formStack}>
+              <label className={styles.fieldLabel}>
                 Current password
                 <input
                   type="password"
                   autoComplete="current-password"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </label>
 
-              <label style={{ fontSize: "13px" }}>
-                Type <strong>DELETE</strong> to confirm
+              <label className={styles.fieldLabel}>
+                <span>
+                  Type <strong>DELETE</strong> to confirm
+                </span>
                 <input
                   type="text"
                   autoComplete="off"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={confirmText}
                   onChange={(e) => setConfirmText(e.target.value)}
                   placeholder="DELETE"
@@ -412,11 +404,10 @@ export function PrivacyPage() {
                 />
               </label>
 
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Reason (optional)
                 <textarea
-                  className={styles.input}
-                  style={{ width: "100%", minHeight: "68px", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   maxLength={500}
@@ -443,9 +434,7 @@ export function PrivacyPage() {
                   type="submit"
                   className={styles.dangerButton}
                   disabled={
-                    deleteMutation.isPending ||
-                    password.length === 0 ||
-                    confirmText !== "DELETE"
+                    deleteMutation.isPending || password.length === 0 || confirmText !== "DELETE"
                   }
                 >
                   {deleteMutation.isPending ? "Submitting..." : "Confirm Permanent Deletion"}

@@ -105,7 +105,8 @@ export function AdminUsersPage() {
           <div>
             <h1 className={styles.title}>User Management</h1>
             <p className={styles.subtitle}>
-              Search users, inspect account details, suspend/reactivate accounts, and adjust credits.
+              Search users, inspect account details, suspend/reactivate accounts, and adjust
+              credits.
             </p>
           </div>
           <form className={styles.toolbar} onSubmit={handleSearch}>
@@ -139,17 +140,8 @@ export function AdminUsersPage() {
         </div>
 
         {feedback && (
-          <div
-            role="status"
-            style={{
-              padding: "10px 14px",
-              borderRadius: "6px",
-              background: "var(--status-success-bg)",
-              color: "var(--status-success-text)",
-              fontSize: "13px"
-            }}
-          >
-            {feedback}
+          <div className={styles.successBanner} role="status">
+            <span>{feedback}</span>
           </div>
         )}
 
@@ -180,11 +172,22 @@ export function AdminUsersPage() {
                     {users.map((u) => (
                       <tr key={u.id}>
                         <td>
-                          <strong>{u.name}</strong>
+                          <div className={styles.rowTitle}>{u.name}</div>
                           <div className={styles.kpiMeta}>{u.email ?? "Anonymized"}</div>
                         </td>
                         <td>
-                          {u.role} · <strong>{u.status}</strong>
+                          <span className={styles.badge}>{u.role}</span>{" "}
+                          <span
+                            className={`${styles.badge} ${
+                              u.status === "active"
+                                ? styles.badgeSuccess
+                                : u.status === "suspended"
+                                  ? styles.badgeError
+                                  : ""
+                            }`}
+                          >
+                            {u.status}
+                          </span>
                           {u.role === "admin" && (
                             <span className={styles.kpiMeta}>
                               {" "}
@@ -193,20 +196,20 @@ export function AdminUsersPage() {
                           )}
                         </td>
                         <td>{u.activePlanName ?? "None"}</td>
-                        <td>{u.availableCredits.toLocaleString()}</td>
+                        <td className={styles.mono}>{u.availableCredits.toLocaleString()}</td>
                         <td>{new Date(u.createdAt).toLocaleDateString()}</td>
                         <td>
                           <div className={styles.actionsRow}>
                             <button
                               type="button"
-                              className={styles.secondaryButton}
+                              className={`${styles.secondaryButton} ${styles.compactButton}`}
                               onClick={() => setSelectedUserId(u.id)}
                             >
                               Inspect
                             </button>
                             <button
                               type="button"
-                              className={styles.secondaryButton}
+                              className={`${styles.secondaryButton} ${styles.compactButton}`}
                               onClick={() => {
                                 setCreditModalUser(u);
                                 setCreditAmount("50");
@@ -218,11 +221,11 @@ export function AdminUsersPage() {
                             {(u.status === "active" || u.status === "suspended") && (
                               <button
                                 type="button"
-                                className={
+                                className={`${
                                   u.status === "active"
-                                    ? styles.dangerButton
+                                    ? styles.dangerOutlineButton
                                     : styles.secondaryButton
-                                }
+                                } ${styles.compactButton}`}
                                 onClick={() => {
                                   setStatusModalUser(u);
                                   setStatusReason("");
@@ -291,11 +294,11 @@ export function AdminUsersPage() {
                   </div>
                   <div className={styles.listRow}>
                     <span>Active Sessions</span>
-                    <strong>{detailQuery.data.activeSessionsCount}</strong>
+                    <strong className={styles.mono}>{detailQuery.data.activeSessionsCount}</strong>
                   </div>
                   <div className={styles.listRow}>
                     <span>Wallet (Plan / Promo / Reserved)</span>
-                    <strong>
+                    <strong className={styles.mono}>
                       {detailQuery.data.wallet
                         ? `${detailQuery.data.wallet.planCredits} / ${detailQuery.data.wallet.promoCredits} / ${detailQuery.data.wallet.reservedCredits}`
                         : "No wallet"}
@@ -313,11 +316,11 @@ export function AdminUsersPage() {
                 <div className={styles.list}>
                   <div className={styles.listRow}>
                     <span>Recent Payments</span>
-                    <strong>{detailQuery.data.recentPayments.length}</strong>
+                    <strong className={styles.mono}>{detailQuery.data.recentPayments.length}</strong>
                   </div>
                   <div className={styles.listRow}>
                     <span>Recent Jobs</span>
-                    <strong>{detailQuery.data.recentJobs.length}</strong>
+                    <strong className={styles.mono}>{detailQuery.data.recentJobs.length}</strong>
                   </div>
                 </div>
               </div>
@@ -334,7 +337,12 @@ export function AdminUsersPage() {
             aria-modal="true"
             aria-labelledby="status-modal-title"
           >
-            <h2 id="status-modal-title" className={styles.panelTitle}>
+            <h2
+              id="status-modal-title"
+              className={
+                statusModalUser.status === "active" ? styles.panelTitleDanger : styles.panelTitle
+              }
+            >
               {statusModalUser.status === "active" ? "Suspend User" : "Reactivate User"}
             </h2>
             <p className={styles.subtitle}>
@@ -343,23 +351,24 @@ export function AdminUsersPage() {
                 ? "Suspending revokes all active sessions immediately."
                 : "Reactivating allows the user to sign in again."}
             </p>
-            <label style={{ display: "block", marginTop: "12px", fontSize: "13px" }}>
-              Audit reason (required, min 3 chars)
-              <input
-                className={styles.input}
-                style={{ width: "100%", marginTop: "6px", boxSizing: "border-box" }}
-                value={statusReason}
-                onChange={(e) => setStatusReason(e.target.value)}
-                placeholder="Reason for status change..."
-              />
-            </label>
-            {statusMutation.isError && (
-              <p className={styles.kpiMeta} style={{ color: "var(--status-error-text)" }}>
-                {statusMutation.error instanceof ApiClientError
-                  ? statusMutation.error.message
-                  : "Failed to update user status."}
-              </p>
-            )}
+            <div className={styles.formStack}>
+              <label className={styles.fieldLabel}>
+                Audit reason (required, min 3 chars)
+                <input
+                  className={`${styles.input} ${styles.fullInput}`}
+                  value={statusReason}
+                  onChange={(e) => setStatusReason(e.target.value)}
+                  placeholder="Reason for status change..."
+                />
+              </label>
+              {statusMutation.isError && (
+                <div className={styles.errorBanner} role="alert">
+                  {statusMutation.error instanceof ApiClientError
+                    ? statusMutation.error.message
+                    : "Failed to update user status."}
+                </div>
+              )}
+            </div>
             <div className={styles.modalActions}>
               <button
                 type="button"
@@ -371,9 +380,7 @@ export function AdminUsersPage() {
               <button
                 type="button"
                 className={
-                  statusModalUser.status === "active"
-                    ? styles.dangerButton
-                    : styles.primaryButton
+                  statusModalUser.status === "active" ? styles.dangerButton : styles.primaryButton
                 }
                 disabled={statusReason.trim().length < 3 || statusMutation.isPending}
                 onClick={() =>
@@ -409,12 +416,11 @@ export function AdminUsersPage() {
             <p className={styles.subtitle}>
               User: <strong>{creditModalUser.email ?? creditModalUser.id}</strong>
             </p>
-            <div className={styles.stack} style={{ gap: "10px", marginTop: "12px" }}>
-              <label style={{ fontSize: "13px" }}>
+            <div className={styles.formStack}>
+              <label className={styles.fieldLabel}>
                 Bucket
                 <select
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={creditBucket}
                   onChange={(e) => setCreditBucket(e.target.value as "plan" | "promo")}
                 >
@@ -422,34 +428,32 @@ export function AdminUsersPage() {
                   <option value="plan">Plan credits</option>
                 </select>
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Amount (integer, positive or negative)
                 <input
                   type="number"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={creditAmount}
                   onChange={(e) => setCreditAmount(e.target.value)}
                 />
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Audit reason (required, min 3 chars)
                 <input
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={creditReason}
                   onChange={(e) => setCreditReason(e.target.value)}
                   placeholder="Reason for adjustment..."
                 />
               </label>
+              {adjustMutation.isError && (
+                <div className={styles.errorBanner} role="alert">
+                  {adjustMutation.error instanceof ApiClientError
+                    ? adjustMutation.error.message
+                    : "Failed to adjust credits."}
+                </div>
+              )}
             </div>
-            {adjustMutation.isError && (
-              <p className={styles.kpiMeta} style={{ color: "var(--status-error-text)" }}>
-                {adjustMutation.error instanceof ApiClientError
-                  ? adjustMutation.error.message
-                  : "Failed to adjust credits."}
-              </p>
-            )}
             <div className={styles.modalActions}>
               <button
                 type="button"

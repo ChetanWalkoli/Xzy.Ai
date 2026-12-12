@@ -85,33 +85,26 @@ export function AdminSupportDetailPage() {
   return (
     <AdminLayout title="Admin Support Ticket">
       <div className={styles.stack}>
-        <div>
-          <Link to="/admin/support" className={styles.kpiMeta}>
-            &larr; Back to Support Queue
-          </Link>
-          <h1 className={styles.title}>
-            {ticket ? `${ticket.ticketNumber} — ${ticket.subject}` : "Ticket Detail"}
-          </h1>
-          {ticket && (
-            <p className={styles.subtitle}>
-              User: {ticket.userEmail ?? ticket.userId} · Category: {ticket.category} · Current
-              status: <strong>{ticket.status}</strong>
-            </p>
-          )}
+        <div className={styles.headerRow}>
+          <div>
+            <Link to="/admin/support" className={styles.sectionLink}>
+              &larr; Back to Support Queue
+            </Link>
+            <h1 className={styles.title} style={{ marginTop: "6px" }}>
+              {ticket ? `${ticket.ticketNumber} — ${ticket.subject}` : "Ticket Detail"}
+            </h1>
+            {ticket && (
+              <p className={styles.subtitle}>
+                User: {ticket.userEmail ?? ticket.userId} · Category: {ticket.category} · Current
+                status: <span className={styles.badge}>{ticket.status}</span>
+              </p>
+            )}
+          </div>
         </div>
 
         {feedback && (
-          <div
-            role="status"
-            style={{
-              padding: "10px 14px",
-              borderRadius: "6px",
-              background: "var(--status-success-bg)",
-              color: "var(--status-success-text)",
-              fontSize: "13px"
-            }}
-          >
-            {feedback}
+          <div className={styles.successBanner} role="status">
+            <span>{feedback}</span>
           </div>
         )}
 
@@ -125,22 +118,12 @@ export function AdminSupportDetailPage() {
           <>
             <section className={styles.panel}>
               <h2 className={styles.panelTitle}>Ticket Status &amp; Priority</h2>
-              <form
-                onSubmit={handleUpdate}
-                style={{
-                  display: "flex",
-                  gap: "10px",
-                  flexWrap: "wrap",
-                  alignItems: "flex-end",
-                  marginTop: "12px"
-                }}
-              >
-                <label style={{ fontSize: "13px" }}>
+              <form onSubmit={handleUpdate} className={styles.inlineForm} style={{ marginTop: "12px" }}>
+                <label className={styles.fieldLabel}>
                   Status
                   <select
                     aria-label="Ticket status"
                     className={styles.input}
-                    style={{ display: "block", marginTop: "4px" }}
                     value={status}
                     onChange={(e) => setStatus(e.target.value as SupportTicketStatus)}
                   >
@@ -151,12 +134,11 @@ export function AdminSupportDetailPage() {
                     <option value="closed">closed</option>
                   </select>
                 </label>
-                <label style={{ fontSize: "13px" }}>
+                <label className={styles.fieldLabel}>
                   Priority
                   <select
                     aria-label="Ticket priority"
                     className={styles.input}
-                    style={{ display: "block", marginTop: "4px" }}
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as SupportTicketPriority)}
                   >
@@ -165,11 +147,11 @@ export function AdminSupportDetailPage() {
                     <option value="high">high</option>
                   </select>
                 </label>
-                <label style={{ fontSize: "13px", flex: 1, minWidth: "200px" }}>
-                  Audit reason {reopeningClosed ? "(required to reopen closed ticket)" : "(optional)"}
+                <label className={styles.fieldLabel} style={{ flex: 1, minWidth: "200px" }}>
+                  Audit reason{" "}
+                  {reopeningClosed ? "(required to reopen closed ticket)" : "(optional)"}
                   <input
-                    className={styles.input}
-                    style={{ display: "block", width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                    className={`${styles.input} ${styles.fullInput}`}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Reason for status change..."
@@ -194,23 +176,22 @@ export function AdminSupportDetailPage() {
             </section>
 
             <section className={styles.panel}>
-              <h2 className={styles.panelTitle}>Conversation &amp; Internal Notes</h2>
-              <div className={styles.stack} style={{ gap: "12px", marginTop: "12px" }}>
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>Conversation &amp; Internal Notes</h2>
+              </div>
+              <div className={styles.list}>
                 {messages.map((m) => (
                   <div
                     key={m.id}
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: "8px",
-                      border: `1px solid ${m.isInternalNote ? "var(--status-error-text)" : "var(--border-default)"}`,
-                      background: m.isInternalNote
-                        ? "var(--status-error-bg)"
+                    className={`${styles.messageCard} ${
+                      m.isInternalNote
+                        ? styles.messageCardInternal
                         : m.senderRole === "admin"
-                          ? "var(--bg-subtle)"
-                          : "var(--bg-surface)"
-                    }}
+                          ? styles.messageCardAdmin
+                          : ""
+                    }`}
                   >
-                    <div className={styles.kpiMeta} style={{ marginBottom: "6px" }}>
+                    <div className={styles.kpiMeta}>
                       <strong>
                         {m.isInternalNote
                           ? "INTERNAL NOTE (Admin only)"
@@ -220,7 +201,7 @@ export function AdminSupportDetailPage() {
                       </strong>{" "}
                       · {new Date(m.createdAt).toLocaleString()}
                     </div>
-                    <div style={{ whiteSpace: "pre-wrap", fontSize: "14px" }}>{m.body}</div>
+                    <div className={styles.messageBody}>{m.body}</div>
                   </div>
                 ))}
               </div>
@@ -228,22 +209,23 @@ export function AdminSupportDetailPage() {
 
             <section className={styles.panel}>
               <h2 className={styles.panelTitle}>Add Reply or Internal Note</h2>
-              <form onSubmit={handleSendMessage} className={styles.stack} style={{ gap: "10px", marginTop: "12px" }}>
-                <label style={{ fontSize: "13px", display: "flex", gap: "8px", alignItems: "center" }}>
+              <form onSubmit={handleSendMessage} className={styles.formStack}>
+                <label className={styles.actionsRow} style={{ fontSize: "13px" }}>
                   <input
                     type="checkbox"
                     checked={isInternalNote}
                     onChange={(e) => setIsInternalNote(e.target.checked)}
                   />
-                  Internal note only (hidden from customer)
+                  <span>Internal note only (hidden from customer)</span>
                 </label>
                 <textarea
                   aria-label="Admin message body"
-                  className={styles.input}
-                  style={{ width: "100%", minHeight: "90px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
-                  placeholder={isInternalNote ? "Write an internal note..." : "Write a public reply..."}
+                  placeholder={
+                    isInternalNote ? "Write an internal note..." : "Write a public reply..."
+                  }
                   required
                 />
                 {messageMutation.isError && (

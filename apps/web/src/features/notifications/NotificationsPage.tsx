@@ -41,7 +41,9 @@ export function NotificationsPage() {
             <h1 className={styles.title}>Notifications</h1>
             <p className={styles.subtitle}>
               {unreadCount} unread notification{unreadCount === 1 ? "" : "s"}.{" "}
-              <Link to="/security">Manage preferences</Link>
+              <Link to="/security" className={styles.sectionLink}>
+                Manage preferences
+              </Link>
             </p>
           </div>
           <div className={styles.actionsRow}>
@@ -83,25 +85,24 @@ export function NotificationsPage() {
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    className={styles.listRow}
-                    style={{
-                      borderColor: n.isRead ? "var(--border-default)" : "var(--accent-primary)"
-                    }}
+                    className={`${styles.listRow} ${!n.isRead ? styles.listRowUnread : ""}`}
                   >
                     <div>
-                      <strong>{n.title}</strong>{" "}
-                      {!n.isRead && (
-                        <span className={styles.kpiMeta} style={{ color: "var(--accent-primary)" }}>
-                          (Unread)
-                        </span>
-                      )}
+                      <div className={styles.rowTitle}>
+                        {n.title}{" "}
+                        {!n.isRead && (
+                          <span className={`${styles.badge} ${styles.badgeSuccess}`}>Unread</span>
+                        )}
+                      </div>
                       <div className={styles.subtitle}>{n.message}</div>
                       <div className={styles.kpiMeta}>
                         {new Date(n.createdAt).toLocaleString()}
                         {n.actionUrl ? (
                           <>
                             {" · "}
-                            <Link to={n.actionUrl}>Open</Link>
+                            <Link to={n.actionUrl} className={styles.sectionLink}>
+                              Open
+                            </Link>
                           </>
                         ) : null}
                       </div>
@@ -109,7 +110,7 @@ export function NotificationsPage() {
                     {!n.isRead && (
                       <button
                         type="button"
-                        className={styles.secondaryButton}
+                        className={`${styles.secondaryButton} ${styles.compactButton}`}
                         disabled={markReadMutation.isPending}
                         onClick={() => markReadMutation.mutate(n.id)}
                       >

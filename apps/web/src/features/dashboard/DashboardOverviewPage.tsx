@@ -1,10 +1,24 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "../../components/DashboardLayout";
+import { Icon } from "../../components/ui/Icon";
 import { authApi } from "../auth/auth.api";
 import { dashboardApi } from "./dashboard.api";
-import authStyles from "../auth/AuthLayout.module.scss";
 import styles from "./DashboardPages.module.scss";
+
+function statusBadgeClass(status: string): string {
+  const upper = status.toUpperCase();
+  if (upper === "COMPLETED" || upper === "CAPTURED" || upper === "ACTIVE") {
+    return `${styles.badge} ${styles.badgeSuccess}`;
+  }
+  if (upper === "FAILED" || upper === "CANCELLED" || upper === "EXPIRED") {
+    return `${styles.badge} ${styles.badgeError}`;
+  }
+  if (upper === "PROCESSING" || upper === "QUEUED" || upper === "PENDING" || upper === "AUTHORIZED") {
+    return `${styles.badge} ${styles.badgeWarning}`;
+  }
+  return styles.badge ?? "";
+}
 
 export function DashboardOverviewPage() {
   const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
@@ -22,37 +36,33 @@ export function DashboardOverviewPage() {
         <div className={styles.headerRow}>
           <div>
             <h1 className={styles.title}>
-              {user ? `Welcome back, ${user.name}` : "Account Overview"}
+              {user ? `Welcome back, ${user.name}` : "Workspace overview"}
             </h1>
             <p className={styles.subtitle}>
               Monitor your active plan, credit balance, recent humanizations, and saved documents.
             </p>
           </div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <Link
-              to="/humanizer"
-              className={authStyles.button}
-              style={{ width: "auto", padding: "0 14px", lineHeight: "40px", textDecoration: "none" }}
-            >
-              Open Humanizer
+          <div className={styles.actionsRow}>
+            <Link to="/humanizer" className={styles.primaryButton}>
+              <Icon name="pen" size={16} />
+              <span>Open Humanizer</span>
             </Link>
-            <Link
-              to="/documents"
-              className={authStyles.secondaryButton}
-              style={{ width: "auto", padding: "0 14px", lineHeight: "34px", textDecoration: "none" }}
-            >
-              My Documents
+            <Link to="/documents" className={styles.secondaryButton}>
+              <Icon name="documents" size={16} />
+              <span>My Documents</span>
             </Link>
           </div>
         </div>
 
         {user && !user.emailVerified && (
-          <div className={authStyles.alertError} role="alert">
-            Your email is not verified yet.{" "}
-            <Link to="/security" style={{ color: "inherit", fontWeight: 600 }}>
-              Verify in Security
-            </Link>{" "}
-            before using the Humanizer or purchasing a plan.
+          <div className={styles.errorBanner} role="alert">
+            <span>
+              Your email is not verified yet.{" "}
+              <Link to="/security" className={styles.sectionLink}>
+                Verify in Security
+              </Link>{" "}
+              before using the Humanizer or purchasing a plan.
+            </span>
           </div>
         )}
 
@@ -64,12 +74,11 @@ export function DashboardOverviewPage() {
             <div className={styles.skeleton} />
           </div>
         ) : overviewQuery.isError ? (
-          <div className={authStyles.alertError} role="alert">
-            Could not load dashboard overview.{" "}
+          <div className={styles.errorBanner} role="alert">
+            <span>Could not load dashboard overview.</span>
             <button
               type="button"
-              className={authStyles.secondaryButton}
-              style={{ width: "auto", marginLeft: "8px" }}
+              className={styles.secondaryButton}
               onClick={() => void overviewQuery.refetch()}
             >
               Retry
@@ -78,7 +87,7 @@ export function DashboardOverviewPage() {
         ) : (
           <>
             <section className={styles.kpiGrid} aria-label="Account summary metrics">
-              <div className={styles.kpiCard}>
+              <div className={`${styles.kpiCard} ${styles.kpiCardAccent}`}>
                 <div className={styles.kpiLabel}>Available Credits</div>
                 <div className={styles.kpiValue}>
                   {overview?.wallet.availableCredits.toLocaleString() ?? 0}
@@ -90,7 +99,7 @@ export function DashboardOverviewPage() {
 
               <div className={styles.kpiCard}>
                 <div className={styles.kpiLabel}>Active Plan</div>
-                <div className={styles.kpiValue} style={{ fontSize: "18px", fontFamily: "var(--font-sans)" }}>
+                <div className={styles.kpiValueText}>
                   {overview?.activePlan?.planName ?? "No active plan"}
                 </div>
                 <div className={styles.kpiMeta}>
@@ -121,16 +130,16 @@ export function DashboardOverviewPage() {
               </div>
             </section>
 
-            <div className={styles.twoCol}>
+            <div className={styles.weightedGrid}>
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <h2 className={styles.panelTitle}>Recent Humanizations</h2>
-                  <Link to="/humanizer/history" className={authStyles.link}>
+                  <Link to="/humanizer/history" className={styles.sectionLink}>
                     View all
                   </Link>
                 </div>
                 {overview?.recentJobs.length === 0 ? (
-                  <p className={styles.subtitle}>
+                  <p className={styles.emptyState}>
                     No humanization jobs yet. Open the Humanizer to process your first text.
                   </p>
                 ) : (
@@ -138,14 +147,15 @@ export function DashboardOverviewPage() {
                     {overview?.recentJobs.map((job) => (
                       <div key={job.jobId} className={styles.listRow}>
                         <div>
-                          <div style={{ fontSize: "13px", fontWeight: 600 }}>
-                            {job.inputWordCount} words · {job.settings.tone}
+                          <div className={styles.rowTitle}>
+                            <span className={styles.mono}>{job.inputWordCount}</span> words ·{" "}
+                            {job.settings.tone}
                           </div>
                           <div className={styles.kpiMeta}>
                             {new Date(job.createdAt).toLocaleString()}
                           </div>
                         </div>
-                        <span style={{ fontSize: "12px", fontWeight: 600 }}>{job.status}</span>
+                        <span className={statusBadgeClass(job.status)}>{job.status}</span>
                       </div>
                     ))}
                   </div>
@@ -155,25 +165,28 @@ export function DashboardOverviewPage() {
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <h2 className={styles.panelTitle}>Recent Payments</h2>
-                  <Link to="/billing" className={authStyles.link}>
+                  <Link to="/billing" className={styles.sectionLink}>
                     Manage billing
                   </Link>
                 </div>
                 {overview?.recentPayments.length === 0 ? (
-                  <p className={styles.subtitle}>No payments recorded yet.</p>
+                  <p className={styles.emptyState}>No payments recorded yet.</p>
                 ) : (
                   <div className={styles.list}>
                     {overview?.recentPayments.map((pay) => (
                       <div key={pay.id} className={styles.listRow}>
                         <div>
-                          <div style={{ fontSize: "13px", fontWeight: 600 }}>
-                            {pay.planSnapshot.name} · {(pay.amountInPaise / 100).toFixed(2)} {pay.currency}
+                          <div className={styles.rowTitle}>
+                            {pay.planSnapshot.name} ·{" "}
+                            <span className={styles.mono}>
+                              {(pay.amountInPaise / 100).toFixed(2)} {pay.currency}
+                            </span>
                           </div>
                           <div className={styles.kpiMeta}>
                             {new Date(pay.createdAt).toLocaleDateString()}
                           </div>
                         </div>
-                        <span style={{ fontSize: "12px", fontWeight: 600 }}>{pay.status}</span>
+                        <span className={statusBadgeClass(pay.status)}>{pay.status}</span>
                       </div>
                     ))}
                   </div>

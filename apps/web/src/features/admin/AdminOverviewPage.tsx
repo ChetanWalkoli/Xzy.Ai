@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "../../components/AdminLayout";
 import { adminApi } from "./admin.api";
+import { AdminAnalyticsChart } from "./AdminAnalyticsChart";
 import styles from "../dashboard/DashboardPages.module.scss";
 
 function formatMinorCurrency(amountInMinor: number, currency: string): string {
@@ -71,7 +72,7 @@ export function AdminOverviewPage() {
         ) : ov ? (
           <>
             <section className={styles.kpiGrid} aria-label="Platform KPIs">
-              <div className={styles.kpiCard}>
+              <div className={`${styles.kpiCard} ${styles.kpiCardAccent}`}>
                 <div className={styles.kpiLabel}>Users</div>
                 <div className={styles.kpiValue}>{ov.users.total.toLocaleString()}</div>
                 <div className={styles.kpiMeta}>
@@ -117,7 +118,8 @@ export function AdminOverviewPage() {
                 <div className={styles.panelHeader}>
                   <h2 className={styles.panelTitle}>Revenue &amp; Payments</h2>
                   <span className={styles.kpiMeta}>
-                    {ov.payments.pendingOrAuthorizedCount} pending · {ov.payments.failedCount} failed
+                    {ov.payments.pendingOrAuthorizedCount} pending · {ov.payments.failedCount}{" "}
+                    failed
                   </span>
                 </div>
                 {ov.payments.byCurrency.length === 0 ? (
@@ -137,20 +139,20 @@ export function AdminOverviewPage() {
                       <tbody>
                         {ov.payments.byCurrency.map((row) => (
                           <tr key={row.currency}>
-                            <td>{row.currency}</td>
-                            <td>
+                            <td className={styles.mono}>{row.currency}</td>
+                            <td className={styles.mono}>
                               {formatMinorCurrency(row.grossCapturedInMinorUnits, row.currency)} (
                               {row.capturedCount})
                             </td>
-                            <td>
+                            <td className={styles.mono}>
                               {formatMinorCurrency(row.fulfilledInMinorUnits, row.currency)} (
                               {row.fulfilledCount})
                             </td>
-                            <td>
+                            <td className={styles.mono}>
                               {formatMinorCurrency(row.refundedInMinorUnits, row.currency)} (
                               {row.refundCount})
                             </td>
-                            <td>
+                            <td className={styles.mono}>
                               <strong>{formatMinorCurrency(row.netInMinorUnits, row.currency)}</strong>
                             </td>
                           </tr>
@@ -168,14 +170,14 @@ export function AdminOverviewPage() {
                 <div className={styles.list}>
                   <div className={styles.listRow}>
                     <span>Available Plan / Promo Credits</span>
-                    <strong>
+                    <strong className={styles.mono}>
                       {ov.credits.availablePlanCredits.toLocaleString()} /{" "}
                       {ov.credits.availablePromoCredits.toLocaleString()}
                     </strong>
                   </div>
                   <div className={styles.listRow}>
                     <span>Reserved / Consumed / Expired</span>
-                    <strong>
+                    <strong className={styles.mono}>
                       {ov.credits.reservedCredits.toLocaleString()} /{" "}
                       {ov.credits.lifetimeConsumed.toLocaleString()} /{" "}
                       {ov.credits.expiredCredits.toLocaleString()}
@@ -183,7 +185,7 @@ export function AdminOverviewPage() {
                   </div>
                   <div className={styles.listRow}>
                     <span>Failed Webhooks / Stale Reservations</span>
-                    <strong>
+                    <strong className={styles.mono}>
                       {ov.operational.failedWebhooksCount} /{" "}
                       {ov.operational.staleActiveReservationsCount}
                     </strong>
@@ -208,9 +210,9 @@ export function AdminOverviewPage() {
                 Signups, captured vs fulfilled payments, humanizations, and credits.
               </p>
             </div>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-              <label style={{ fontSize: "12px" }}>
-                From{" "}
+            <div className={styles.toolbar}>
+              <label className={styles.fieldLabel}>
+                <span>From</span>
                 <input
                   type="date"
                   className={styles.input}
@@ -218,8 +220,8 @@ export function AdminOverviewPage() {
                   onChange={(e) => setFrom(e.target.value)}
                 />
               </label>
-              <label style={{ fontSize: "12px" }}>
-                To{" "}
+              <label className={styles.fieldLabel}>
+                <span>To</span>
                 <input
                   type="date"
                   className={styles.input}
@@ -227,16 +229,19 @@ export function AdminOverviewPage() {
                   onChange={(e) => setTo(e.target.value)}
                 />
               </label>
-              <select
-                aria-label="Analytics granularity"
-                className={styles.input}
-                value={granularity}
-                onChange={(e) => setGranularity(e.target.value as "day" | "week" | "month")}
-              >
-                <option value="day">Daily</option>
-                <option value="week">Weekly</option>
-                <option value="month">Monthly</option>
-              </select>
+              <label className={styles.fieldLabel}>
+                <span>Granularity</span>
+                <select
+                  aria-label="Analytics granularity"
+                  className={styles.input}
+                  value={granularity}
+                  onChange={(e) => setGranularity(e.target.value as "day" | "week" | "month")}
+                >
+                  <option value="day">Daily</option>
+                  <option value="week">Weekly</option>
+                  <option value="month">Monthly</option>
+                </select>
+              </label>
             </div>
           </div>
 
@@ -249,38 +254,41 @@ export function AdminOverviewPage() {
           ) : !analyticsQuery.data || analyticsQuery.data.series.length === 0 ? (
             <p className={styles.emptyState}>No activity recorded in the selected date range.</p>
           ) : (
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Period (UTC)</th>
-                    <th>New Users</th>
-                    <th>Captured / Fulfilled</th>
-                    <th>Net Revenue (Minor)</th>
-                    <th>Jobs (OK / Fail)</th>
-                    <th>Credits Consumed / Expired</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analyticsQuery.data.series.map((pt) => (
-                    <tr key={pt.period}>
-                      <td>{pt.period}</td>
-                      <td>{pt.newUsers}</td>
-                      <td>
-                        {pt.capturedPaymentsCount} / {pt.fulfilledPaymentsCount}
-                      </td>
-                      <td>{pt.netRevenueInMinorUnits.toLocaleString()}</td>
-                      <td>
-                        {pt.jobsTotal} ({pt.jobsCompleted} / {pt.jobsFailed})
-                      </td>
-                      <td>
-                        {pt.creditsConsumed} / {pt.creditsExpired}
-                      </td>
+            <>
+              <AdminAnalyticsChart series={analyticsQuery.data.series} />
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Period (UTC)</th>
+                      <th>New Users</th>
+                      <th>Captured / Fulfilled</th>
+                      <th>Net Revenue (Minor)</th>
+                      <th>Jobs (OK / Fail)</th>
+                      <th>Credits Consumed / Expired</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {analyticsQuery.data.series.map((pt) => (
+                      <tr key={pt.period}>
+                        <td className={styles.mono}>{pt.period}</td>
+                        <td className={styles.mono}>{pt.newUsers}</td>
+                        <td className={styles.mono}>
+                          {pt.capturedPaymentsCount} / {pt.fulfilledPaymentsCount}
+                        </td>
+                        <td className={styles.mono}>{pt.netRevenueInMinorUnits.toLocaleString()}</td>
+                        <td className={styles.mono}>
+                          {pt.jobsTotal} ({pt.jobsCompleted} / {pt.jobsFailed})
+                        </td>
+                        <td className={styles.mono}>
+                          {pt.creditsConsumed} / {pt.creditsExpired}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </div>

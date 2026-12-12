@@ -7,6 +7,13 @@ import { ApiClientError } from "../../lib/api-client";
 import { supportApi } from "./support.api";
 import styles from "../dashboard/DashboardPages.module.scss";
 
+function ticketBadgeClass(status: SupportTicketStatus): string {
+  if (status === "resolved") return `${styles.badge} ${styles.badgeSuccess}`;
+  if (status === "closed") return styles.badge ?? "";
+  if (status === "waiting_for_user") return `${styles.badge} ${styles.badgeWarning}`;
+  return `${styles.badge} ${styles.badgeSuccess}`;
+}
+
 export function SupportTicketsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -79,13 +86,12 @@ export function SupportTicketsPage() {
 
         <section className={styles.panel}>
           <h2 className={styles.panelTitle}>New Support Ticket</h2>
-          <form onSubmit={handleCreate} className={styles.stack} style={{ gap: "12px", marginTop: "12px" }}>
+          <form onSubmit={handleCreate} className={styles.formStack}>
             <div className={styles.twoCol}>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Category
                 <select
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={category}
                   onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
                 >
@@ -98,11 +104,10 @@ export function SupportTicketsPage() {
                   <option value="other">Other</option>
                 </select>
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Subject
                 <input
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="Brief summary of your issue"
@@ -111,11 +116,10 @@ export function SupportTicketsPage() {
                 />
               </label>
             </div>
-            <label style={{ fontSize: "13px" }}>
+            <label className={styles.fieldLabel}>
               Message
               <textarea
-                className={styles.input}
-                style={{ width: "100%", minHeight: "96px", marginTop: "4px", boxSizing: "border-box" }}
+                className={`${styles.input} ${styles.fullInput}`}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Describe the issue..."
@@ -130,17 +134,8 @@ export function SupportTicketsPage() {
               </div>
             )}
             {createdBanner && (
-              <div
-                role="status"
-                style={{
-                  padding: "10px 14px",
-                  borderRadius: "6px",
-                  background: "var(--status-success-bg)",
-                  color: "var(--status-success-text)",
-                  fontSize: "13px"
-                }}
-              >
-                {createdBanner}
+              <div className={styles.successBanner} role="status">
+                <span>{createdBanner}</span>
               </div>
             )}
             <div>
@@ -156,7 +151,9 @@ export function SupportTicketsPage() {
         </section>
 
         <section className={styles.panel}>
-          <h2 className={styles.panelTitle}>My Tickets</h2>
+          <div className={styles.panelHeader}>
+            <h2 className={styles.panelTitle}>My Tickets</h2>
+          </div>
           {ticketsQuery.isLoading ? (
             <div className={styles.skeleton} />
           ) : ticketsQuery.isError ? (
@@ -167,7 +164,7 @@ export function SupportTicketsPage() {
             <p className={styles.emptyState}>You have not created any support tickets yet.</p>
           ) : (
             <>
-              <div className={styles.tableWrap} style={{ marginTop: "12px" }}>
+              <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
@@ -182,16 +179,19 @@ export function SupportTicketsPage() {
                     {tickets.map((t) => (
                       <tr key={t.id}>
                         <td>
-                          <strong>{t.ticketNumber}</strong>
+                          <div className={`${styles.rowTitle} ${styles.mono}`}>{t.ticketNumber}</div>
                           <div className={styles.kpiMeta}>{t.subject}</div>
                         </td>
                         <td>{t.category}</td>
                         <td>
-                          <strong>{t.status}</strong>
+                          <span className={ticketBadgeClass(t.status)}>{t.status}</span>
                         </td>
                         <td>{new Date(t.updatedAt).toLocaleString()}</td>
                         <td>
-                          <Link to={`/support/${t.id}`} className={styles.secondaryButton}>
+                          <Link
+                            to={`/support/${t.id}`}
+                            className={`${styles.secondaryButton} ${styles.compactButton}`}
+                          >
                             View
                           </Link>
                         </td>

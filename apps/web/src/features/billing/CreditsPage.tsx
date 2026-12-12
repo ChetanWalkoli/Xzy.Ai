@@ -29,12 +29,13 @@ export function CreditsPage() {
 
   return (
     <DashboardLayout title="Credits & Usage">
-      <div className={styles.container} style={{ padding: 0 }}>
+      <div className={styles.inShellContainer}>
         <div className={styles.header}>
           <div>
             <h1 className={styles.title}>Credit Wallet &amp; Ledger</h1>
             <p className={styles.subtitle}>
-              1 credit = up to 100 input words. Expiring plan credits are used before promo credits.
+              1 credit = up to 100 input words. Expiring plan credits are used earliest-expiry-first
+              before promo credits.
             </p>
           </div>
         </div>
@@ -47,7 +48,7 @@ export function CreditsPage() {
         )}
 
         {wallet && (
-          <section className={styles.kpiGrid}>
+          <section className={styles.kpiGrid} aria-label="Wallet balances">
             <div className={styles.kpiCard}>
               <div className={styles.kpiLabel}>Available Credits</div>
               <div className={styles.kpiValue}>{wallet.availableCredits.toLocaleString()}</div>
@@ -69,28 +70,24 @@ export function CreditsPage() {
 
         {wallet && (
           <section className={styles.panel}>
-            <h2 className={authStyles.title} style={{ fontSize: "16px" }}>
-              Credit Breakdown &amp; Expiration
-            </h2>
-            <p className={styles.subtitle}>
-              Plan credits: <strong>{wallet.planCredits}</strong>{" "}
+            <h2 className={authStyles.sectionTitle}>Credit Breakdown &amp; Expiration</h2>
+            <p className={styles.subtitle} style={{ marginTop: "6px" }}>
+              Plan credits: <strong className={authStyles.mono}>{wallet.planCredits}</strong>{" "}
               {wallet.planCreditsExpiresAt
                 ? `(expires ${new Date(wallet.planCreditsExpiresAt).toLocaleDateString()})`
                 : "(no fixed expiration)"}
-              {" · "}Promotional credits: <strong>{wallet.promoCredits}</strong>
+              {" · "}Promotional credits:{" "}
+              <strong className={authStyles.mono}>{wallet.promoCredits}</strong>
             </p>
           </section>
         )}
 
         <section className={styles.panel}>
-          <div className={styles.header} style={{ marginBottom: "16px" }}>
-            <h2 className={authStyles.title} style={{ fontSize: "18px", margin: 0 }}>
-              Credit History
-            </h2>
+          <div className={authStyles.panelHeader}>
+            <h2 className={authStyles.sectionTitle}>Credit History</h2>
             <select
               aria-label="Filter transactions by type"
               className={authStyles.input}
-              style={{ width: "220px" }}
               value={typeFilter}
               onChange={(e) => {
                 setPage(1);
@@ -128,7 +125,9 @@ export function CreditsPage() {
                 <tbody>
                   {historyQuery.data?.entries.map((entry) => (
                     <tr key={entry.id}>
-                      <td>{entry.type}</td>
+                      <td>
+                        <span className={styles.planBadge}>{entry.type}</span>
+                      </td>
                       <td className={entry.amount >= 0 ? styles.positive : styles.negative}>
                         {entry.amount > 0 ? `+${entry.amount}` : entry.amount}
                       </td>

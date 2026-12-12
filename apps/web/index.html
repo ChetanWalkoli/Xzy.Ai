@@ -3,7 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>xzy.ai — System Bootstrap</title>
+    <meta
+      name="description"
+      content="xzy.ai — Editorial-grade AI writing workspace for natural, readable, meaning-preserving prose."
+    />
+    <title>xzy.ai — Editorial AI Writing Workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var t = window.localStorage.getItem("xzy_theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

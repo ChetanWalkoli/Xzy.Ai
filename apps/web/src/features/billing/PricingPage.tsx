@@ -42,14 +42,18 @@ export function PricingPage() {
     <div className={authStyles.page}>
       <header className={authStyles.topbar}>
         <Link to="/" className={authStyles.brand}>
-          xzy.ai
+          <span className={authStyles.brandMark} aria-hidden="true" />
+          <span>xzy.ai</span>
         </Link>
-        <nav className={authStyles.navLinks}>
+        <nav className={authStyles.navLinks} aria-label="Primary">
           <Link to="/pricing" className={authStyles.navLink}>
             Pricing
           </Link>
           {user ? (
             <>
+              <Link to="/dashboard" className={authStyles.navLink}>
+                Dashboard
+              </Link>
               <Link to="/humanizer" className={authStyles.navLink}>
                 Humanizer
               </Link>
@@ -59,14 +63,16 @@ export function PricingPage() {
               <Link to="/billing" className={authStyles.navLink}>
                 Billing
               </Link>
-              <Link to="/security" className={authStyles.navLink}>
-                Security
-              </Link>
             </>
           ) : (
-            <Link to="/login" className={authStyles.navLink}>
-              Sign in
-            </Link>
+            <>
+              <Link to="/login" className={authStyles.navLink}>
+                Sign in
+              </Link>
+              <Link to="/register" className={authStyles.button}>
+                Get started
+              </Link>
+            </>
           )}
         </nav>
       </header>
@@ -76,7 +82,8 @@ export function PricingPage() {
           <div>
             <h1 className={styles.title}>Plans &amp; Pricing</h1>
             <p className={styles.subtitle}>
-              Transparent credit allowances (1 credit per 100 input words, rounded up).
+              Transparent credit allowances (1 credit per 100 input words, rounded up). 30-day
+              prepaid passes with no automatic recurring charges.
             </p>
           </div>
         </div>
@@ -107,27 +114,29 @@ export function PricingPage() {
           </div>
         )}
 
-        <section className={styles.planGrid}>
+        <section className={styles.planGrid} aria-label="Available plans">
           {plansQuery.data?.plans.map((plan) => {
             const isCurrent = activeSlug === plan.slug;
+            const isFeatured = plan.slug === "pro";
             return (
               <article
                 key={plan.id}
-                className={`${styles.planCard} ${isCurrent ? styles.planCardActive : ""}`}
+                className={`${styles.planCard} ${isFeatured ? styles.planCardFeatured : ""} ${
+                  isCurrent ? styles.planCardActive : ""
+                }`}
               >
                 <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className={authStyles.panelHeader} style={{ marginBottom: 0 }}>
                     <strong>{plan.name}</strong>
                     {isCurrent && <span className={styles.planBadge}>Current plan</span>}
                   </div>
                   <div className={styles.price}>{formatPrice(plan.priceInPaise, plan.currency)}</div>
-                  <p className={styles.subtitle} style={{ marginBottom: "12px" }}>
-                    {plan.durationDays > 0 ? `${plan.durationDays}-day prepaid pass` : "Starter tier"} ·{" "}
-                    {plan.credits.toLocaleString()} credits · {plan.wordLimit.toLocaleString()} words/job
+                  <p className={styles.subtitle} style={{ marginBottom: "10px" }}>
+                    {plan.durationDays > 0 ? `${plan.durationDays}-day prepaid pass` : "Starter tier"}{" "}
+                    · {plan.credits.toLocaleString()} credits · {plan.wordLimit.toLocaleString()}{" "}
+                    words/job
                   </p>
-                  <p className={styles.subtitle} style={{ marginBottom: "12px" }}>
-                    {plan.description}
-                  </p>
+                  <p className={styles.subtitle}>{plan.description}</p>
                   <ul className={styles.featureList}>
                     {plan.features.map((feat) => (
                       <li key={feat}>{feat}</li>
@@ -150,20 +159,12 @@ export function PricingPage() {
                           : "Activate Free Plan"}
                     </button>
                   ) : (
-                    <Link
-                      to="/register"
-                      className={authStyles.button}
-                      style={{ textAlign: "center", lineHeight: "40px", textDecoration: "none" }}
-                    >
+                    <Link to="/register" className={authStyles.button}>
                       Get started free
                     </Link>
                   )
                 ) : !user ? (
-                  <Link
-                    to="/login"
-                    className={authStyles.secondaryButton}
-                    style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
-                  >
+                  <Link to="/login" className={authStyles.secondaryButton}>
                     Sign in to purchase
                   </Link>
                 ) : !paymentsConfigured ? (
@@ -171,11 +172,7 @@ export function PricingPage() {
                     Payments unavailable
                   </button>
                 ) : !user.emailVerified ? (
-                  <Link
-                    to="/security"
-                    className={authStyles.secondaryButton}
-                    style={{ textAlign: "center", lineHeight: "34px", textDecoration: "none" }}
-                  >
+                  <Link to="/security" className={authStyles.secondaryButton}>
                     Verify email to purchase
                   </Link>
                 ) : (

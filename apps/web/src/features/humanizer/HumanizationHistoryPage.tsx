@@ -9,6 +9,14 @@ import authStyles from "../auth/AuthLayout.module.scss";
 import billingStyles from "../billing/BillingPages.module.scss";
 import styles from "./HumanizerPages.module.scss";
 
+function jobStatusClass(status: HumanizationJobStatus): string {
+  if (status === "COMPLETED") return `${styles.statusBadge} ${styles.statusCompleted}`;
+  if (status === "FAILED" || status === "CANCELLED") {
+    return `${styles.statusBadge} ${styles.statusFailed}`;
+  }
+  return `${styles.statusBadge} ${styles.statusRunning}`;
+}
+
 export function HumanizationHistoryPage() {
   const navigate = useNavigate();
   const { setActiveJobId, setDraftText } = useHumanizerStore();
@@ -35,20 +43,17 @@ export function HumanizationHistoryPage() {
 
   return (
     <DashboardLayout title="Humanization History">
-      <div className={styles.container} style={{ padding: 0 }}>
+      <div className={styles.container}>
         <div className={styles.headerRow}>
           <div>
-            <h1 className={authStyles.title} style={{ margin: 0 }}>
-              Humanization History
-            </h1>
-            <p className={authStyles.subtitle} style={{ margin: "4px 0 0" }}>
+            <h1 className={styles.title}>Humanization History</h1>
+            <p className={styles.subtitle}>
               Review past humanization jobs and retrieve completed outputs.
             </p>
           </div>
           <select
             aria-label="Filter history by status"
             className={authStyles.input}
-            style={{ width: "200px" }}
             value={statusFilter}
             onChange={(e) => {
               setPage(1);
@@ -66,7 +71,7 @@ export function HumanizationHistoryPage() {
 
         <section className={styles.panel}>
           {historyQuery.isLoading ? (
-            <p className={authStyles.subtitle}>Loading humanization history...</p>
+            <p className={styles.subtitle}>Loading humanization history...</p>
           ) : historyQuery.isError ? (
             <div className={authStyles.alertError} role="alert">
               Failed to load history.
@@ -93,7 +98,7 @@ export function HumanizationHistoryPage() {
                   {historyQuery.data?.items.map((item) => (
                     <tr key={item.jobId}>
                       <td>
-                        <span className={styles.statusBadge}>{item.status}</span>
+                        <span className={jobStatusClass(item.status)}>{item.status}</span>
                       </td>
                       <td>{item.originalPreview}</td>
                       <td>{item.outputPreview ?? "—"}</td>
@@ -142,7 +147,7 @@ export function HumanizationHistoryPage() {
         </section>
 
         {selectedJobId && detailResultQuery.data && (
-          <section className={styles.panel}>
+          <section className={`${styles.panel} ${styles.panelActive}`}>
             <div className={styles.panelHeader}>
               <h2 className={styles.panelTitle}>
                 Result: <span className={authStyles.mono}>{selectedJobId}</span>
@@ -170,11 +175,11 @@ export function HumanizationHistoryPage() {
             </div>
             <div className={styles.compareBox}>
               <div>
-                <strong>Original</strong>
+                <div className={styles.compareColLabel}>Original</div>
                 <p>{detailResultQuery.data.result.originalText}</p>
               </div>
               <div>
-                <strong>Humanized</strong>
+                <div className={styles.compareColLabel}>Humanized</div>
                 <p>{detailResultQuery.data.result.humanizedText}</p>
               </div>
             </div>

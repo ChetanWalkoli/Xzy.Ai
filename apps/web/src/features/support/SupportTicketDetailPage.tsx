@@ -42,15 +42,16 @@ export function SupportTicketDetailPage() {
       <div className={styles.stack}>
         <div className={styles.headerRow}>
           <div>
-            <Link to="/support" className={styles.kpiMeta}>
+            <Link to="/support" className={styles.sectionLink}>
               &larr; Back to Support
             </Link>
-            <h1 className={styles.title}>
+            <h1 className={styles.title} style={{ marginTop: "6px" }}>
               {ticket ? `${ticket.ticketNumber} — ${ticket.subject}` : "Ticket Detail"}
             </h1>
             {ticket && (
               <p className={styles.subtitle}>
-                Category: {ticket.category} · Status: <strong>{ticket.status}</strong>
+                Category: {ticket.category} · Status:{" "}
+                <span className={styles.badge}>{ticket.status}</span>
               </p>
             )}
           </div>
@@ -65,24 +66,22 @@ export function SupportTicketDetailPage() {
         ) : (
           <>
             <section className={styles.panel}>
-              <h2 className={styles.panelTitle}>Conversation</h2>
-              <div className={styles.stack} style={{ gap: "12px", marginTop: "12px" }}>
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>Conversation</h2>
+              </div>
+              <div className={styles.list}>
                 {messages.map((m) => (
                   <div
                     key={m.id}
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--border-default)",
-                      background:
-                        m.senderRole === "admin" ? "var(--bg-subtle)" : "var(--bg-surface)"
-                    }}
+                    className={`${styles.messageCard} ${
+                      m.senderRole === "admin" ? styles.messageCardAdmin : ""
+                    }`}
                   >
-                    <div className={styles.kpiMeta} style={{ marginBottom: "6px" }}>
+                    <div className={styles.kpiMeta}>
                       <strong>{m.senderRole === "admin" ? "Support Team" : "You"}</strong> ·{" "}
                       {new Date(m.createdAt).toLocaleString()}
                     </div>
-                    <div style={{ whiteSpace: "pre-wrap", fontSize: "14px" }}>{m.body}</div>
+                    <div className={styles.messageBody}>{m.body}</div>
                   </div>
                 ))}
               </div>
@@ -90,22 +89,16 @@ export function SupportTicketDetailPage() {
 
             <section className={styles.panel}>
               {ticket.status === "closed" ? (
-                <p className={styles.subtitle}>
+                <p className={styles.emptyState}>
                   This ticket is closed and cannot receive new replies. Please open a new ticket if
                   you need further assistance.
                 </p>
               ) : (
-                <form onSubmit={handleReply} className={styles.stack} style={{ gap: "10px" }}>
-                  <label style={{ fontSize: "13px" }}>
+                <form onSubmit={handleReply} className={styles.formStack} style={{ marginTop: 0 }}>
+                  <label className={styles.fieldLabel}>
                     Reply
                     <textarea
-                      className={styles.input}
-                      style={{
-                        width: "100%",
-                        minHeight: "90px",
-                        marginTop: "6px",
-                        boxSizing: "border-box"
-                      }}
+                      className={`${styles.input} ${styles.fullInput}`}
                       value={body}
                       onChange={(e) => setBody(e.target.value)}
                       placeholder="Write your reply..."

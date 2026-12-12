@@ -38,7 +38,10 @@ export function AdminPlansPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ planId, ...input }: { planId: string } & Parameters<typeof adminApi.updatePlan>[1]) =>
+    mutationFn: ({
+      planId,
+      ...input
+    }: { planId: string } & Parameters<typeof adminApi.updatePlan>[1]) =>
       adminApi.updatePlan(planId, input),
     onSuccess: async (plan) => {
       setFeedback(`Plan "${plan.name}" updated.`);
@@ -127,39 +130,30 @@ export function AdminPlansPage() {
         </div>
 
         {feedback && (
-          <div
-            role="status"
-            style={{
-              padding: "10px 14px",
-              borderRadius: "6px",
-              background: "var(--status-success-bg)",
-              color: "var(--status-success-text)",
-              fontSize: "13px"
-            }}
-          >
-            {feedback}
+          <div className={styles.successBanner} role="status">
+            <span>{feedback}</span>
           </div>
         )}
 
         <section className={styles.panel}>
-          <h2 className={styles.panelTitle}>{editingPlan ? `Edit Plan: ${editingPlan.slug}` : "Create Plan"}</h2>
-          <form onSubmit={handleSubmit} className={styles.stack} style={{ gap: "12px", marginTop: "12px" }}>
+          <h2 className={styles.panelTitle}>
+            {editingPlan ? `Edit Plan: ${editingPlan.slug}` : "Create Plan"}
+          </h2>
+          <form onSubmit={handleSubmit} className={styles.formStack}>
             <div className={styles.twoCol}>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Name
                 <input
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
                 />
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Slug
                 <input
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
                   disabled={Boolean(editingPlan)}
@@ -167,72 +161,77 @@ export function AdminPlansPage() {
                 />
               </label>
             </div>
-            <label style={{ fontSize: "13px" }}>
+            <label className={styles.fieldLabel}>
               Description
               <input
-                className={styles.input}
-                style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                className={`${styles.input} ${styles.fullInput}`}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 required
               />
             </label>
             <div className={styles.kpiGrid}>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Price (paise)
                 <input
                   type="number"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={priceInPaise}
                   onChange={(e) => setPriceInPaise(e.target.value)}
                 />
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Credits
                 <input
                   type="number"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={credits}
                   onChange={(e) => setCredits(e.target.value)}
                 />
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Word limit
                 <input
                   type="number"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={wordLimit}
                   onChange={(e) => setWordLimit(e.target.value)}
                 />
               </label>
-              <label style={{ fontSize: "13px" }}>
+              <label className={styles.fieldLabel}>
                 Duration (days)
                 <input
                   type="number"
-                  className={styles.input}
-                  style={{ width: "100%", marginTop: "4px", boxSizing: "border-box" }}
+                  className={`${styles.input} ${styles.fullInput}`}
                   value={durationDays}
                   onChange={(e) => setDurationDays(e.target.value)}
                 />
               </label>
             </div>
             <div className={styles.actionsRow}>
-              <label style={{ fontSize: "13px", display: "flex", gap: "6px", alignItems: "center" }}>
-                <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-                Active
+              <label className={styles.actionsRow} style={{ fontSize: "13px" }}>
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                />
+                <span>Active</span>
               </label>
-              <label style={{ fontSize: "13px", display: "flex", gap: "6px", alignItems: "center" }}>
-                <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
-                Public
+              <label className={styles.actionsRow} style={{ fontSize: "13px" }}>
+                <input
+                  type="checkbox"
+                  checked={isPublic}
+                  onChange={(e) => setIsPublic(e.target.checked)}
+                />
+                <span>Public</span>
               </label>
             </div>
             {activeError && (
-              <p className={styles.kpiMeta} style={{ color: "var(--status-error-text)" }}>
-                {activeError instanceof ApiClientError ? activeError.message : "Could not save plan."}
-              </p>
+              <div className={styles.errorBanner} role="alert">
+                {activeError instanceof ApiClientError
+                  ? activeError.message
+                  : "Could not save plan."}
+              </div>
             )}
             <div className={styles.actionsRow}>
               <button
@@ -252,7 +251,9 @@ export function AdminPlansPage() {
         </section>
 
         <section className={styles.panel}>
-          <h2 className={styles.panelTitle}>All Plans</h2>
+          <div className={styles.panelHeader}>
+            <h2 className={styles.panelTitle}>All Plans</h2>
+          </div>
           {plansQuery.isLoading ? (
             <div className={styles.skeleton} />
           ) : plansQuery.isError ? (
@@ -260,7 +261,7 @@ export function AdminPlansPage() {
               <span>Could not load plans.</span>
             </div>
           ) : (
-            <div className={styles.tableWrap} style={{ marginTop: "12px" }}>
+            <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
@@ -276,20 +277,26 @@ export function AdminPlansPage() {
                   {(plansQuery.data ?? []).map((p) => (
                     <tr key={p.id}>
                       <td>
-                        <strong>{p.name}</strong> ({p.slug})
+                        <span className={styles.rowTitle}>{p.name}</span>{" "}
+                        <span className={styles.kpiMeta}>({p.slug})</span>
                       </td>
-                      <td>
+                      <td className={styles.mono}>
                         {p.currency} {p.priceInPaise}
                       </td>
-                      <td>{p.credits.toLocaleString()}</td>
-                      <td>{p.wordLimit.toLocaleString()}</td>
+                      <td className={styles.mono}>{p.credits.toLocaleString()}</td>
+                      <td className={styles.mono}>{p.wordLimit.toLocaleString()}</td>
                       <td>
-                        {p.isActive ? "Active" : "Inactive"} · {p.isPublic ? "Public" : "Private"}
+                        <span
+                          className={`${styles.badge} ${p.isActive ? styles.badgeSuccess : ""}`}
+                        >
+                          {p.isActive ? "Active" : "Inactive"}
+                        </span>{" "}
+                        <span className={styles.badge}>{p.isPublic ? "Public" : "Private"}</span>
                       </td>
                       <td>
                         <button
                           type="button"
-                          className={styles.secondaryButton}
+                          className={`${styles.secondaryButton} ${styles.compactButton}`}
                           onClick={() => startEdit(p)}
                         >
                           Edit

@@ -7,9 +7,13 @@ export function AuthCardLayout({ children }: { children: ReactNode }) {
     <div className={styles.page}>
       <header className={styles.topbar}>
         <Link to="/" className={styles.brand}>
-          xzy.ai
+          <span className={styles.brandMark} aria-hidden="true" />
+          <span>xzy.ai</span>
         </Link>
-        <nav className={styles.navLinks}>
+        <nav className={styles.navLinks} aria-label="Account navigation">
+          <Link to="/pricing" className={styles.navLink}>
+            Pricing
+          </Link>
           <Link to="/login" className={styles.navLink}>
             Sign in
           </Link>

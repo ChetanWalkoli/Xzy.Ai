@@ -118,7 +118,7 @@ export function SecurityPage() {
 
   return (
     <DashboardLayout title="Account, Profile & Security">
-      <div className={styles.wideCard} style={{ padding: 0 }}>
+      <div className={styles.wideCard}>
         <section className={styles.panel}>
           <h1 className={styles.title}>Account &amp; Security</h1>
           <p className={styles.subtitle}>
@@ -135,7 +135,7 @@ export function SecurityPage() {
           </p>
 
           <form
-            style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap", alignItems: "flex-end" }}
+            className={styles.inlineForm}
             onSubmit={(e) => {
               e.preventDefault();
               setProfileSaved(false);
@@ -144,7 +144,7 @@ export function SecurityPage() {
               }
             }}
           >
-            <div style={{ flex: 1, minWidth: "220px" }}>
+            <div className={styles.growField}>
               <label className={styles.label} htmlFor="profile-name">
                 Display name
               </label>
@@ -158,12 +158,12 @@ export function SecurityPage() {
             <button
               type="submit"
               className={styles.secondaryButton}
-              style={{ width: "auto", padding: "0 14px", height: "40px" }}
               disabled={profileMutation.isPending}
             >
               {profileMutation.isPending ? "Saving..." : "Save profile"}
             </button>
           </form>
+
           {profileSaved && (
             <div className={styles.alertSuccess} role="status" style={{ marginBottom: "12px" }}>
               Profile updated.
@@ -198,13 +198,13 @@ export function SecurityPage() {
         </section>
 
         <section className={styles.panel}>
-          <h2 className={styles.title}>Notification preferences</h2>
+          <h2 className={styles.sectionTitle}>Notification preferences</h2>
           <p className={styles.subtitle}>
-            Control optional product/billing notifications. Security alerts remain enabled.
+            Control optional product and billing notifications. Security alerts remain enabled.
           </p>
           {prefsQuery.data && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
-              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+            <div className={styles.prefList}>
+              <label className={styles.checkboxRow}>
                 <input
                   type="checkbox"
                   checked={prefsQuery.data.inAppAll}
@@ -215,7 +215,7 @@ export function SecurityPage() {
                 />
                 In-app notifications
               </label>
-              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+              <label className={styles.checkboxRow}>
                 <input
                   type="checkbox"
                   checked={prefsQuery.data.emailBilling}
@@ -226,7 +226,7 @@ export function SecurityPage() {
                 />
                 Billing &amp; plan expiry emails
               </label>
-              <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "14px" }}>
+              <label className={styles.checkboxRow}>
                 <input
                   type="checkbox"
                   checked={prefsQuery.data.emailProduct}
@@ -247,7 +247,7 @@ export function SecurityPage() {
         </section>
 
         <section className={styles.panel}>
-          <h2 className={styles.title}>Change password</h2>
+          <h2 className={styles.sectionTitle}>Change password</h2>
           <p className={styles.subtitle}>
             Updating your password rotates this session and signs out all other devices.
           </p>
@@ -324,10 +324,12 @@ export function SecurityPage() {
         </section>
 
         <section className={styles.panel}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className={styles.panelHeader}>
             <div>
-              <h2 className={styles.title}>Active sessions</h2>
-              <p className={styles.subtitle}>Manage devices currently signed into your account.</p>
+              <h2 className={styles.sectionTitle}>Active sessions</h2>
+              <p className={styles.subtitle} style={{ marginBottom: 0 }}>
+                Manage devices currently signed into your account.
+              </p>
             </div>
             <button
               type="button"

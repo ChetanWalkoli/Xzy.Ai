@@ -3,11 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SavedDocumentDto } from "@xzy/shared-types";
 import { DashboardLayout } from "../../components/DashboardLayout";
+import { Icon } from "../../components/ui/Icon";
 import { ApiClientError } from "../../lib/api-client";
 import { useHumanizerStore } from "../../stores/humanizer.store";
 import { dashboardApi } from "./dashboard.api";
-import authStyles from "../auth/AuthLayout.module.scss";
-import billingStyles from "../billing/BillingPages.module.scss";
 import styles from "./DashboardPages.module.scss";
 
 export function DocumentsPage() {
@@ -73,31 +72,27 @@ export function DocumentsPage() {
               Review, rename, reopen, or delete your saved humanization documents.
             </p>
           </div>
-          <Link
-            to="/humanizer"
-            className={authStyles.button}
-            style={{ width: "auto", padding: "0 14px", lineHeight: "40px", textDecoration: "none" }}
-          >
-            New Humanization
+          <Link to="/humanizer" className={styles.primaryButton}>
+            <Icon name="pen" size={16} />
+            <span>New Humanization</span>
           </Link>
         </div>
 
         {feedback && (
-          <div className={authStyles.alertSuccess} role="status">
-            {feedback}
+          <div className={styles.successBanner} role="status">
+            <span>{feedback}</span>
           </div>
         )}
 
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
-            <label htmlFor="doc-search" style={{ fontSize: "14px", fontWeight: 600 }}>
+            <label htmlFor="doc-search" className={styles.panelTitle}>
               Saved Documents
             </label>
             <input
               id="doc-search"
               type="search"
-              className={authStyles.input}
-              style={{ maxWidth: "280px" }}
+              className={styles.input}
               placeholder="Search by title..."
               value={search}
               onChange={(e) => {
@@ -110,24 +105,24 @@ export function DocumentsPage() {
           {docsQuery.isLoading ? (
             <div className={styles.skeleton} aria-busy="true" />
           ) : docsQuery.isError ? (
-            <div className={authStyles.alertError} role="alert">
-              Could not load documents.{" "}
+            <div className={styles.errorBanner} role="alert">
+              <span>Could not load documents.</span>
               <button
                 type="button"
-                className={authStyles.secondaryButton}
-                style={{ width: "auto", marginLeft: "8px" }}
+                className={styles.secondaryButton}
                 onClick={() => void docsQuery.refetch()}
               >
                 Retry
               </button>
             </div>
           ) : docs.length === 0 ? (
-            <p className={styles.subtitle}>
-              No saved documents yet. Humanize text and click &ldquo;Save as Document&rdquo; to store it here.
+            <p className={styles.emptyState}>
+              No saved documents yet. Humanize text and click &ldquo;Save as Document&rdquo; to
+              store it here.
             </p>
           ) : (
-            <div className={billingStyles.tableWrap}>
-              <table className={billingStyles.table}>
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
                 <thead>
                   <tr>
                     <th>Title</th>
@@ -140,18 +135,19 @@ export function DocumentsPage() {
                 <tbody>
                   {docs.map((doc) => (
                     <tr key={doc.id}>
-                      <td style={{ fontWeight: 500 }}>{doc.title}</td>
-                      <td>{doc.wordCount}</td>
+                      <td className={styles.rowTitle}>{doc.title}</td>
+                      <td className={styles.mono}>{doc.wordCount}</td>
                       <td>
-                        {doc.tone} / {doc.style} / {doc.strength}
+                        <span className={styles.badge}>
+                          {doc.tone} / {doc.style} / {doc.strength}
+                        </span>
                       </td>
                       <td>{new Date(doc.updatedAt).toLocaleDateString()}</td>
                       <td>
-                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                        <div className={styles.actionsRow}>
                           <button
                             type="button"
-                            className={authStyles.secondaryButton}
-                            style={{ width: "auto", padding: "0 10px", height: "30px" }}
+                            className={`${styles.secondaryButton} ${styles.compactButton}`}
                             onClick={() => {
                               setSelectedDoc(doc);
                               setRenameTitle(doc.title);
@@ -161,8 +157,7 @@ export function DocumentsPage() {
                           </button>
                           <button
                             type="button"
-                            className={authStyles.secondaryButton}
-                            style={{ width: "auto", padding: "0 10px", height: "30px" }}
+                            className={`${styles.secondaryButton} ${styles.compactButton}`}
                             onClick={() => {
                               setDraftText(doc.originalText);
                               navigate("/humanizer");
@@ -172,13 +167,7 @@ export function DocumentsPage() {
                           </button>
                           <button
                             type="button"
-                            className={authStyles.secondaryButton}
-                            style={{
-                              width: "auto",
-                              padding: "0 10px",
-                              height: "30px",
-                              color: "var(--status-error)"
-                            }}
+                            className={`${styles.dangerOutlineButton} ${styles.compactButton}`}
                             onClick={() => setDeleteTarget(doc)}
                           >
                             Delete
@@ -193,15 +182,14 @@ export function DocumentsPage() {
           )}
 
           {pagination && pagination.totalPages > 1 && (
-            <div className={billingStyles.pagination}>
-              <span className={styles.subtitle}>
+            <div className={styles.pagination}>
+              <span>
                 Page {pagination.page} of {pagination.totalPages} ({pagination.total} documents)
               </span>
-              <div style={{ display: "flex", gap: "8px" }}>
+              <div className={styles.actionsRow}>
                 <button
                   type="button"
-                  className={authStyles.secondaryButton}
-                  style={{ width: "auto", padding: "0 12px" }}
+                  className={styles.secondaryButton}
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
@@ -209,8 +197,7 @@ export function DocumentsPage() {
                 </button>
                 <button
                   type="button"
-                  className={authStyles.secondaryButton}
-                  style={{ width: "auto", padding: "0 12px" }}
+                  className={styles.secondaryButton}
                   disabled={page >= pagination.totalPages}
                   onClick={() => setPage((p) => p + 1)}
                 >
@@ -227,15 +214,15 @@ export function DocumentsPage() {
               <h2 className={styles.panelTitle}>{selectedDoc.title}</h2>
               <button
                 type="button"
-                className={authStyles.secondaryButton}
-                style={{ width: "auto", padding: "0 10px" }}
+                className={styles.secondaryButton}
                 onClick={() => setSelectedDoc(null)}
               >
                 Close
               </button>
             </div>
             <form
-              style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}
+              className={styles.inlineForm}
+              style={{ marginBottom: "16px" }}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (renameTitle.trim()) {
@@ -245,42 +232,34 @@ export function DocumentsPage() {
             >
               <input
                 aria-label="Rename document title"
-                className={authStyles.input}
-                style={{ maxWidth: "320px" }}
+                className={styles.input}
                 value={renameTitle}
                 onChange={(e) => setRenameTitle(e.target.value)}
               />
               <button
                 type="submit"
-                className={authStyles.secondaryButton}
-                style={{ width: "auto", padding: "0 14px" }}
+                className={styles.secondaryButton}
                 disabled={updateMutation.isPending}
               >
                 Rename
               </button>
             </form>
             <div className={styles.twoCol}>
-              <div>
-                <div className={styles.kpiLabel} style={{ marginBottom: "6px" }}>
-                  Original Text
-                </div>
+              <div className={styles.fieldLabel}>
+                <span>Original Text</span>
                 <textarea
                   readOnly
                   aria-label="Saved original text"
-                  className={authStyles.input}
-                  style={{ minHeight: "140px", padding: "10px", height: "auto" }}
+                  className={styles.readonlyArea}
                   value={selectedDoc.originalText}
                 />
               </div>
-              <div>
-                <div className={styles.kpiLabel} style={{ marginBottom: "6px" }}>
-                  Humanized Text
-                </div>
+              <div className={styles.fieldLabel}>
+                <span>Humanized Text</span>
                 <textarea
                   readOnly
                   aria-label="Saved humanized text"
-                  className={authStyles.input}
-                  style={{ minHeight: "140px", padding: "10px", height: "auto" }}
+                  className={styles.readonlyArea}
                   value={selectedDoc.humanizedText}
                 />
               </div>
@@ -289,33 +268,40 @@ export function DocumentsPage() {
         )}
 
         {deleteTarget && (
-          <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="del-doc-title">
+          <div
+            className={styles.modalBackdrop}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="del-doc-title"
+          >
             <div className={styles.modalCard}>
-              <h2 id="del-doc-title" className={styles.panelTitle} style={{ marginBottom: "8px" }}>
+              <h2 id="del-doc-title" className={styles.panelTitleDanger}>
                 Delete Document?
               </h2>
-              <p className={styles.subtitle} style={{ marginBottom: "16px" }}>
-                Are you sure you want to permanently delete &ldquo;{deleteTarget.title}&rdquo;? This action cannot be undone.
+              <p className={styles.subtitle}>
+                Are you sure you want to permanently delete &ldquo;{deleteTarget.title}&rdquo;? This
+                action cannot be undone.
               </p>
               {deleteMutation.isError && (
-                <div className={authStyles.alertError} role="alert" style={{ marginBottom: "12px" }}>
-                  {deleteMutation.error instanceof ApiClientError
-                    ? deleteMutation.error.message
-                    : "Failed to delete document."}
+                <div className={styles.errorBanner} role="alert" style={{ marginTop: "12px" }}>
+                  <span>
+                    {deleteMutation.error instanceof ApiClientError
+                      ? deleteMutation.error.message
+                      : "Failed to delete document."}
+                  </span>
                 </div>
               )}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <div className={styles.modalActions}>
                 <button
                   type="button"
-                  className={authStyles.secondaryButton}
-                  style={{ width: "auto", padding: "0 14px" }}
+                  className={styles.secondaryButton}
                   onClick={() => setDeleteTarget(null)}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  className={styles.dangerBtn}
+                  className={styles.dangerButton}
                   disabled={deleteMutation.isPending}
                   onClick={() => deleteMutation.mutate(deleteTarget.id)}
                 >
