@@ -5,8 +5,8 @@ import { loginSchema } from "@xzy/validation";
 import { ApiClientError } from "../../../lib/api-client";
 import { useAuthUiStore } from "../../../stores/auth.store";
 import { authApi } from "../auth.api";
-import { AuthCardLayout } from "../AuthLayout";
-import styles from "../AuthLayout.module.scss";
+import { AuthSplitLayout, PasswordVisibilityButton } from "../AuthSplitLayout";
+import styles from "../AuthSplitLayout.module.scss";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -16,6 +16,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const mutation = useMutation({
@@ -48,9 +49,12 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCardLayout>
-      <h1 className={styles.title}>Sign in to xzy.ai</h1>
-      <p className={styles.subtitle}>Enter your email and password to continue.</p>
+    <AuthSplitLayout
+      variant="login"
+      mobileNote={{ text: "Clearer prose, original meaning kept.", meta: "1 cr / 100w" }}
+    >
+      <h1 className={styles.heading}>Welcome back</h1>
+      <p className={styles.subheading}>Sign in to continue refining your writing.</p>
 
       <form className={styles.form} onSubmit={handleSubmit} noValidate>
         {sessionNotice && (
@@ -72,40 +76,67 @@ export function LoginPage() {
           <input
             id="login-email"
             type="email"
-            className={styles.input}
+            className={`${styles.input} ${fieldErrors.email ? styles.inputInvalid : ""}`}
+            placeholder="name@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
             required
           />
-          {fieldErrors.email && <p className={styles.errorText}>{fieldErrors.email}</p>}
+          {fieldErrors.email && (
+            <p id="login-email-error" className={styles.errorText} role="alert">
+              {fieldErrors.email}
+            </p>
+          )}
         </div>
 
         <div className={styles.field}>
-          <label htmlFor="login-password" className={styles.label}>
-            Password
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            className={styles.input}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-          {fieldErrors.password && <p className={styles.errorText}>{fieldErrors.password}</p>}
+          <div className={styles.labelRow}>
+            <label htmlFor="login-password" className={styles.label}>
+              Password
+            </label>
+            <Link to="/forgot-password" className={styles.forgotLink}>
+              Forgot password?
+            </Link>
+          </div>
+          <div className={styles.inputWrap}>
+            <input
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              className={`${styles.input} ${styles.inputWithIcon} ${
+                fieldErrors.password ? styles.inputInvalid : ""
+              }`}
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
+              required
+            />
+            <PasswordVisibilityButton
+              visible={showPassword}
+              onToggle={() => setShowPassword((prev) => !prev)}
+            />
+          </div>
+          {fieldErrors.password && (
+            <p id="login-password-error" className={styles.errorText} role="alert">
+              {fieldErrors.password}
+            </p>
+          )}
         </div>
 
-        <button type="submit" className={styles.button} disabled={mutation.isPending}>
+        <button type="submit" className={styles.primaryBtn} disabled={mutation.isPending}>
           {mutation.isPending ? "Signing in..." : "Sign in"}
         </button>
       </form>
 
-      <div className={styles.footerLinks}>
-        <Link to="/forgot-password">Forgot password?</Link>
-        <Link to="/register">Create account</Link>
+      <div className={styles.switchRow}>
+        <span>New to xzy.ai?</span>
+        <Link to="/register">Create an account</Link>
       </div>
-    </AuthCardLayout>
+    </AuthSplitLayout>
   );
 }
