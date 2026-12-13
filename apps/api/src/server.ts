@@ -1,6 +1,7 @@
 import { connectDatabase, disconnectDatabase, pingDatabase } from "@xzy/database";
 import { RazorpayHttpClient } from "@xzy/integrations";
 import {
+  checkRedisEvictionPolicy,
   createEmailQueue,
   createHumanizationQueue,
   createMaintenanceQueue,
@@ -34,6 +35,12 @@ async function start(): Promise<void> {
   const redisOk = await pingRedis(redis);
   if (!redisOk) {
     throw new Error("Redis connection check failed during API startup");
+  }
+  const evictionPolicy = await checkRedisEvictionPolicy(redis);
+  if (evictionPolicy && evictionPolicy !== "noeviction") {
+    console.warn(
+      `[api] WARNING: Redis maxmemory-policy is "${evictionPolicy}" (expected "noeviction" for BullMQ reliability).`
+    );
   }
 
   const emailQueue = createEmailQueue(redis);
@@ -112,17 +119,32 @@ async function start(): Promise<void> {
     console.log(`[api] listening on port ${env.API_PORT} (${env.NODE_ENV})`);
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.log(`[api] received ${signal}, shutting down...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error("[api] graceful shutdown timed out; forcing exit.");
+      process.exit(1);
+    }, 15_000);
+    forceTimer.unref();
+
     server.close(async () => {
       await Promise.allSettled([
         emailQueue.close(),
         humanizationQueue.close(),
-        maintenanceQueue.close(),
+        maintenanceQueue.close()
+      ]);
+      await Promise.allSettled([
         disconnectDatabase(),
         redis.quit(),
         flushApiSentry(2000)
       ]);
+      clearTimeout(forceTimer);
       process.exit(0);
     });
   };

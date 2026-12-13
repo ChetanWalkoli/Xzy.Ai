@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { assertSafeMongoUriForEnvironment } from "@xzy/database";
+import { assertSafeRedisUrlForEnvironment } from "@xzy/queues";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "../../../..");
@@ -162,6 +163,7 @@ export function loadApiEnv(raw: NodeJS.ProcessEnv = process.env): ApiEnv {
   }
 
   assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
+  assertSafeRedisUrlForEnvironment(parsed.REDIS_URL, parsed.NODE_ENV);
 
   if (parsed.NODE_ENV === "production") {
     if (/^(?:e2e|test)/i.test(parsed.RATE_LIMIT_KEY_PREFIX.trim())) {
@@ -203,13 +205,6 @@ export function loadApiEnv(raw: NodeJS.ProcessEnv = process.env): ApiEnv {
           `ALLOWED_ORIGINS entry "${origin}" must use https:// and a non-localhost hostname in production.`
         );
       }
-    }
-
-    if (
-      parsed.REDIS_URL.includes("127.0.0.1") ||
-      parsed.REDIS_URL.toLowerCase().includes("localhost")
-    ) {
-      throw new Error("REDIS_URL must not point to localhost/127.0.0.1 in production.");
     }
   }
 

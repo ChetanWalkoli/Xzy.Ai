@@ -47,12 +47,113 @@ export interface HumanizationJobPayload {
   userId: string;
 }
 
+export interface RedisUrlSummary {
+  protocol: string;
+  hostname: string;
+  isLocalhost: boolean;
+  isTls: boolean;
+  hasAuth: boolean;
+}
+
+const LOCAL_REDIS_HOST_REGEX = /^(?:localhost|127\.0\.0\.1|::1|0\.0\.0\.0|.+\.localhost)$/i;
+
+export function redactRedisUrl(text: string): string {
+  return text.replace(/rediss?:\/\/[^\s"'`]+/gi, "rediss://<REDACTED>");
+}
+
+export function parseRedisUrlSummary(redisUrl: string): RedisUrlSummary {
+  const trimmed = redisUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("REDIS_URL is not a valid Redis connection URL.");
+  }
+
+  if (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:") {
+    throw new Error('REDIS_URL must use the "redis://" or "rediss://" protocol.');
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const isLocalhost = LOCAL_REDIS_HOST_REGEX.test(hostname);
+  const isTls = parsed.protocol === "rediss:";
+  const hasAuth = Boolean(parsed.password && parsed.password.trim().length > 0);
+
+  return {
+    protocol: parsed.protocol,
+    hostname,
+    isLocalhost,
+    isTls,
+    hasAuth
+  };
+}
+
+export function assertSafeRedisUrlForEnvironment(
+  redisUrl: string,
+  nodeEnv: "development" | "test" | "staging" | "production"
+): RedisUrlSummary {
+  const summary = parseRedisUrlSummary(redisUrl);
+
+  if (nodeEnv === "production" || nodeEnv === "staging") {
+    if (summary.isLocalhost) {
+      throw new Error(`REDIS_URL must not point to localhost/loopback in ${nodeEnv}.`);
+    }
+    if (!summary.isTls) {
+      throw new Error(`REDIS_URL must use TLS ("rediss://") in ${nodeEnv}.`);
+    }
+    if (!summary.hasAuth) {
+      throw new Error(`REDIS_URL must include authentication credentials (password) in ${nodeEnv}.`);
+    }
+    return summary;
+  }
+
+  if (nodeEnv === "test" && !summary.isLocalhost) {
+    throw new Error(
+      'REDIS_URL must point to a local isolated Redis instance when NODE_ENV is "test".'
+    );
+  }
+
+  return summary;
+}
+
 export function createRedisConnection(redisUrl: string): Redis {
-  return new Redis(redisUrl, {
+  const summary = parseRedisUrlSummary(redisUrl);
+  const client = new Redis(redisUrl, {
     maxRetriesPerRequest: null,
     enableReadyCheck: true,
-    lazyConnect: true
+    lazyConnect: true,
+    connectTimeout: 10_000,
+    keepAlive: 30_000,
+    retryStrategy: (times: number) => Math.min(times * 250, 5_000),
+    ...(summary.isTls ? { tls: { servername: summary.hostname } } : {})
   });
+
+  client.on("error", (err: unknown) => {
+    const msg = err instanceof Error ? redactRedisUrl(err.message) : "Unknown Redis error";
+    console.error(`[queues:redis] connection error: ${msg}`);
+  });
+
+  client.on("reconnecting", (delayMs: number) => {
+    console.warn(`[queues:redis] reconnecting in ${delayMs}ms...`);
+  });
+
+  return client;
+}
+
+export async function checkRedisEvictionPolicy(redis: Redis): Promise<string | null> {
+  try {
+    if (redis.status === "wait") {
+      await redis.connect();
+    }
+    const result = (await redis.config("GET", "maxmemory-policy")) as unknown;
+    if (Array.isArray(result) && result.length >= 2 && typeof result[1] === "string") {
+      return result[1];
+    }
+    return null;
+  } catch {
+    // Managed Redis providers (e.g. Upstash/ElastiCache) may restrict CONFIG GET; treat as unverifiable rather than fatal.
+    return null;
+  }
 }
 
 export async function pingRedis(redis: Redis): Promise<boolean> {

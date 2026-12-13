@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { assertSafeMongoUriForEnvironment } from "@xzy/database";
+import { assertSafeRedisUrlForEnvironment } from "@xzy/queues";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "../../../..");
@@ -77,36 +78,15 @@ function isLocalHostname(hostname: string): boolean {
   );
 }
 
-function containsLocalConnectionTarget(uri: string): boolean {
-  const normalized = uri.trim().toLowerCase();
-  if (
-    normalized.includes("127.0.0.1") ||
-    normalized.includes("localhost") ||
-    normalized.includes("[::1]") ||
-    normalized.includes("0.0.0.0")
-  ) {
-    return true;
-  }
-  try {
-    const parsedUrl = new URL(uri);
-    return isLocalHostname(parsedUrl.hostname);
-  } catch {
-    return false;
-  }
-}
-
 export function loadWorkerEnv(raw: NodeJS.ProcessEnv = process.env): WorkerEnv {
   const parsed = workerEnvSchema.parse(raw);
 
   assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
+  assertSafeRedisUrlForEnvironment(parsed.REDIS_URL, parsed.NODE_ENV);
 
   if (parsed.NODE_ENV === "production") {
     if (!parsed.GEMINI_API_KEY.trim()) {
       throw new Error("GEMINI_API_KEY is required in production.");
-    }
-
-    if (containsLocalConnectionTarget(parsed.REDIS_URL)) {
-      throw new Error("REDIS_URL must not point to localhost/loopback in production.");
     }
 
     if (isLocalHostname(parsed.SMTP_HOST)) {

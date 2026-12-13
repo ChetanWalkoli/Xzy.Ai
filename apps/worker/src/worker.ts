@@ -10,6 +10,7 @@ import {
 import { RazorpayHttpClient, createEmailService } from "@xzy/integrations";
 import {
   QUEUE_NAMES,
+  checkRedisEvictionPolicy,
   createEmailQueue,
   createHumanizationQueue,
   createRedisConnection,
@@ -62,6 +63,12 @@ async function startWorker(): Promise<void> {
   const redisReady = await pingRedis(redis);
   if (!redisReady) {
     throw new Error("Redis connection check failed during worker startup");
+  }
+  const evictionPolicy = await checkRedisEvictionPolicy(redis);
+  if (evictionPolicy && evictionPolicy !== "noeviction") {
+    console.warn(
+      `[worker] WARNING: Redis maxmemory-policy is "${evictionPolicy}" (expected "noeviction" for BullMQ reliability).`
+    );
   }
 
   const emailService = createEmailService({
@@ -255,24 +262,43 @@ async function startWorker(): Promise<void> {
     `[worker] connected (${env.NODE_ENV}); listening on ${QUEUE_NAMES.emailJobs}, ${QUEUE_NAMES.maintenanceJobs}${humanizerWorker ? `, ${QUEUE_NAMES.humanizerJobs}` : ""}`
   );
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.log(`[worker] received ${signal}, shutting down...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error("[worker] graceful shutdown timed out; forcing exit.");
+      process.exit(1);
+    }, 25_000);
+    forceTimer.unref();
+
     clearInterval(heartbeatTimer);
     clearInterval(outboxTimer);
     clearInterval(staleTimer);
     clearInterval(paymentReconcileTimer);
     clearInterval(deletionRecoveryTimer);
+
+    // 1) Remove readiness heartbeat and drain active BullMQ workers BEFORE closing Redis.
     await Promise.allSettled([
       unlink(WORKER_HEARTBEAT_PATH).catch(() => undefined),
       emailWorker.close(),
       maintenanceWorker.close(),
-      ...(humanizerWorker ? [humanizerWorker.close()] : []),
-      emailQueue.close(),
-      humanizationQueue.close(),
+      ...(humanizerWorker ? [humanizerWorker.close()] : [])
+    ]);
+
+    // 2) Close outbound queues, database, Redis connection, and flush Sentry.
+    await Promise.allSettled([emailQueue.close(), humanizationQueue.close()]);
+    await Promise.allSettled([
       disconnectDatabase(),
       redis.quit(),
       flushWorkerSentry(2000)
     ]);
+
+    clearTimeout(forceTimer);
     process.exit(0);
   };
 

@@ -85,7 +85,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         ALLOWED_ORIGINS: "https://xzy.ai,https://app.xzy.ai",
         TRUST_PROXY: "1",
         MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod?retryWrites=true",
-        REDIS_URL: "rediss://redis.internal:6380",
+        REDIS_URL: "rediss://default:prod_redis_pw@redis.internal:6380",
         COOKIE_SECURE: "true",
         COOKIE_SAME_SITE: "lax",
         MFA_ENCRYPTION_KEY: VALID_PROD_MFA_KEY
@@ -138,6 +138,18 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
       expect(() =>
         loadApiEnv({ ...validProdEnv, REDIS_URL: "redis://localhost:6380" })
       ).toThrow(/REDIS_URL must not point to localhost/);
+      expect(() =>
+        loadApiEnv({ ...validProdEnv, REDIS_URL: "redis://default:pw@redis.internal:6380" })
+      ).toThrow(/must use TLS/i);
+      expect(() =>
+        loadApiEnv({ ...validProdEnv, REDIS_URL: "rediss://redis.internal:6380" })
+      ).toThrow(/authentication credentials/i);
+      expect(() =>
+        loadApiEnv({
+          NODE_ENV: "test",
+          REDIS_URL: "rediss://default:pw@redis.internal:6380"
+        })
+      ).toThrow(/local isolated Redis instance/i);
 
       // Ensure secret values are never printed in validation errors
       try {
@@ -366,7 +378,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         WEB_BASE_URL: "https://xzy.ai",
         ALLOWED_ORIGINS: "https://xzy.ai",
         MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
-        REDIS_URL: "rediss://redis.example.net:6379"
+        REDIS_URL: "rediss://default:prod_redis_pw@redis.example.net:6379"
       });
       expect(prodEnv.GLOBAL_RATE_LIMIT_MAX).toBe(120);
       expect(prodEnv.GLOBAL_RATE_LIMIT_WINDOW_SECONDS).toBe(60);
@@ -381,7 +393,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
           WEB_BASE_URL: "https://xzy.ai",
           ALLOWED_ORIGINS: "https://xzy.ai",
           MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
-          REDIS_URL: "rediss://redis.example.net:6379"
+          REDIS_URL: "rediss://default:prod_redis_pw@redis.example.net:6379"
         })
       ).toThrow(/E2E_TEST_MODE is only permitted when NODE_ENV is "test"/i);
 
@@ -401,7 +413,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
           WEB_BASE_URL: "https://xzy.ai",
           ALLOWED_ORIGINS: "https://xzy.ai",
           MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
-          REDIS_URL: "rediss://redis.example.net:6379"
+          REDIS_URL: "rediss://default:prod_redis_pw@redis.example.net:6379"
         })
       ).toThrow(/RATE_LIMIT_KEY_PREFIX must not use an "e2e" or "test" namespace in production/i);
 

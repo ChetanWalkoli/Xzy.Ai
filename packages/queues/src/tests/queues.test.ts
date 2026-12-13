@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Queue } from "bullmq";
-import { enqueueEmailJob, type EmailJobPayload } from "../index.js";
+import {
+  assertSafeRedisUrlForEnvironment,
+  createRedisConnection,
+  enqueueEmailJob,
+  redactRedisUrl,
+  type EmailJobPayload
+} from "../index.js";
 
 describe("email queue enqueueing", () => {
   it("enqueues email job with idempotency jobId", async () => {
@@ -44,5 +50,58 @@ describe("email queue enqueueing", () => {
         removeOnComplete: true
       })
     );
+  });
+});
+
+describe("Production Phase 2: Redis TLS, auth, and BullMQ connection hardening", () => {
+  it("enforces rediss:// TLS and auth in production/staging and blocks remote Redis in test", () => {
+    const prod = assertSafeRedisUrlForEnvironment(
+      "rediss://default:supersecret@managed.redis.example.com:6379",
+      "production"
+    );
+    expect(prod.isTls).toBe(true);
+    expect(prod.hasAuth).toBe(true);
+    expect(prod.isLocalhost).toBe(false);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment("redis://default:pw@managed.redis.example.com:6379", "production")
+    ).toThrow(/must use TLS/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment("rediss://managed.redis.example.com:6379", "production")
+    ).toThrow(/authentication credentials/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment("rediss://:pw@127.0.0.1:6380", "production")
+    ).toThrow(/must not point to localhost/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment(
+        "rediss://default:pw@managed.redis.example.com:6379",
+        "test"
+      )
+    ).toThrow(/local isolated Redis instance/i);
+
+    const dev = assertSafeRedisUrlForEnvironment("redis://127.0.0.1:6380", "development");
+    expect(dev.isLocalhost).toBe(true);
+  });
+
+  it("redacts Redis credentials from log messages and configures BullMQ-safe TLS options", () => {
+    const scrubbed = redactRedisUrl(
+      "connect failed for rediss://default:TOP_SECRET_PASS@redis.internal:6379"
+    );
+    expect(scrubbed).not.toContain("TOP_SECRET_PASS");
+    expect(scrubbed).toContain("rediss://<REDACTED>");
+
+    const tlsClient = createRedisConnection(
+      "rediss://default:pw@managed.redis.example.com:6379"
+    );
+    expect(tlsClient.options.maxRetriesPerRequest).toBeNull();
+    expect(tlsClient.options.enableReadyCheck).toBe(true);
+    expect(tlsClient.options.connectTimeout).toBe(10_000);
+    expect(tlsClient.options.tls).toEqual(
+      expect.objectContaining({ servername: "managed.redis.example.com" })
+    );
+    tlsClient.disconnect();
   });
 });

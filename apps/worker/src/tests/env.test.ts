@@ -4,7 +4,7 @@ import { loadWorkerEnv } from "../config/env.js";
 const VALID_PROD_WORKER_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: "production",
   MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod?retryWrites=true",
-  REDIS_URL: "rediss://redis.internal:6380",
+  REDIS_URL: "rediss://default:prod_redis_pw@redis.internal:6380",
   SMTP_HOST: "smtp.resend.com",
   SMTP_PORT: "465",
   SMTP_SECURE: "true",
@@ -114,6 +114,27 @@ describe("CODE-03: Worker production environment validation", () => {
         REDIS_URL: "redis://[::1]:6379"
       })
     ).toThrow(/REDIS_URL must not point to localhost/i);
+
+    expect(() =>
+      loadWorkerEnv({
+        ...VALID_PROD_WORKER_ENV,
+        REDIS_URL: "redis://default:pw@redis.internal:6380"
+      })
+    ).toThrow(/must use TLS/i);
+
+    expect(() =>
+      loadWorkerEnv({
+        ...VALID_PROD_WORKER_ENV,
+        REDIS_URL: "rediss://redis.internal:6380"
+      })
+    ).toThrow(/authentication credentials/i);
+
+    expect(() =>
+      loadWorkerEnv({
+        NODE_ENV: "test",
+        REDIS_URL: "rediss://default:pw@redis.internal:6380"
+      })
+    ).toThrow(/local isolated Redis instance/i);
   });
 
   it("rejects local Mailpit defaults and insecure/unauthenticated SMTP in production without leaking secrets", () => {
