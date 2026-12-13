@@ -1,5 +1,9 @@
-import "dotenv/config";
-import { PlanModel, connectDatabase, disconnectDatabase } from "@xzy/database";
+import {
+  PlanModel,
+  connectDatabase,
+  disconnectDatabase,
+  isProductionDatabaseTarget
+} from "@xzy/database";
 import { loadApiEnv } from "../config/env.js";
 
 // Initial configurable catalog; paid tier prices/credits are launch placeholders (UNRES-001).
@@ -84,6 +88,13 @@ export async function seedDefaultPlans(): Promise<void> {
 
 async function run(): Promise<void> {
   const env = loadApiEnv();
+  if (isProductionDatabaseTarget(env.MONGODB_URI, env.NODE_ENV)) {
+    console.error(
+      "[seed-plans] Refusing to seed placeholder plans into a production or Atlas database. Configure approved commercial plans explicitly after UNRES-001 sign-off."
+    );
+    process.exitCode = 1;
+    return;
+  }
   await connectDatabase(env.MONGODB_URI);
   try {
     await seedDefaultPlans();

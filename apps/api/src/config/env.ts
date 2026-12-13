@@ -1,11 +1,31 @@
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { assertSafeMongoUriForEnvironment } from "@xzy/database";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(__dirname, "../../../../.env") });
-dotenv.config();
+const repoRoot = resolve(__dirname, "../../../..");
+
+function loadEnvFilesForNodeEnv(nodeEnv: string): void {
+  const candidates =
+    nodeEnv === "production"
+      ? [resolve(repoRoot, ".env.production")]
+      : nodeEnv === "staging"
+        ? [resolve(repoRoot, ".env.staging")]
+        : nodeEnv === "test"
+          ? [resolve(repoRoot, ".env.test")]
+          : [resolve(repoRoot, ".env")];
+
+  for (const filePath of candidates) {
+    if (existsSync(filePath)) {
+      dotenv.config({ path: filePath, override: false });
+    }
+  }
+}
+
+loadEnvFilesForNodeEnv(process.env.NODE_ENV ?? "development");
 
 const DEFAULT_MFA_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -141,6 +161,8 @@ export function loadApiEnv(raw: NodeJS.ProcessEnv = process.env): ApiEnv {
     throw new Error('COOKIE_SECURE must be "true" when COOKIE_SAME_SITE is "none".');
   }
 
+  assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
+
   if (parsed.NODE_ENV === "production") {
     if (/^(?:e2e|test)/i.test(parsed.RATE_LIMIT_KEY_PREFIX.trim())) {
       throw new Error(
@@ -181,13 +203,6 @@ export function loadApiEnv(raw: NodeJS.ProcessEnv = process.env): ApiEnv {
           `ALLOWED_ORIGINS entry "${origin}" must use https:// and a non-localhost hostname in production.`
         );
       }
-    }
-
-    if (
-      parsed.MONGODB_URI.includes("127.0.0.1") ||
-      parsed.MONGODB_URI.toLowerCase().includes("localhost")
-    ) {
-      throw new Error("MONGODB_URI must not point to localhost/127.0.0.1 in production.");
     }
 
     if (

@@ -7,3 +7,4 @@ allowBuilds:
   argon2: true
   esbuild: true
   msgpackr-extract: true
+  protobufjs: false

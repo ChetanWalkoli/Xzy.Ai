@@ -2,7 +2,8 @@ import {
   backfillLegacyCreditGrants,
   connectDatabase,
   disconnectDatabase,
-  getDatabaseName
+  getDatabaseName,
+  isProductionDatabaseTarget
 } from "@xzy/database";
 import { loadApiEnv } from "../config/env.js";
 
@@ -11,8 +12,9 @@ async function main(): Promise<void> {
   const execute = args.has("--execute");
   const allowProduction = args.has("--allow-production");
   const env = loadApiEnv();
+  const targetingProduction = isProductionDatabaseTarget(env.MONGODB_URI, env.NODE_ENV);
 
-  if (execute && env.NODE_ENV === "production" && !allowProduction) {
+  if (execute && targetingProduction && !allowProduction) {
     console.error(
       "[migration:backfill-credit-grants] Refusing to execute write migration in production without --allow-production."
     );
@@ -20,7 +22,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (execute && env.NODE_ENV === "production" && allowProduction) {
+  if (execute && targetingProduction && allowProduction) {
     console.warn(
       "[migration:backfill-credit-grants] WARNING: Executing legacy credit grant backfill against PRODUCTION database."
     );

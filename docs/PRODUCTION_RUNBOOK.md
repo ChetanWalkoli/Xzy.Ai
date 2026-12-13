@@ -63,18 +63,19 @@ Enforced strictly by `apps/api/src/config/env.ts` when `NODE_ENV=production` (SE
 - `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE=0.05`
 
 ### 2.3 Background Worker Runtime Variables (`apps/worker`)
-Enforced by `apps/worker/src/config/env.ts`:
+Enforced strictly by `apps/worker/src/config/env.ts` when `NODE_ENV=production`:
 - `NODE_ENV=production`
-- `MONGODB_URI` — Same MongoDB Atlas replica set as API
-- `REDIS_URL` — Same managed Redis instance as API
-- `WEB_BASE_URL` — Public HTTPS frontend origin (used in email links)
+- `MONGODB_URI` — Same MongoDB Atlas replica set as API (localhost/loopback rejected in production)
+- `REDIS_URL` — Same managed Redis instance as API (localhost/loopback rejected in production)
 - `GEMINI_API_KEY` — Mandatory non-empty key in production
 - `GEMINI_MODEL` — Configured Gemini model identifier
 - `HUMANIZATION_TIMEOUT_MS=30000`, `HUMANIZATION_MAX_RETRIES=2`, `HUMANIZATION_CONCURRENCY=5`, `HUMANIZATION_STALE_MS=300000`, `HUMANIZATION_QUALITY_EVAL_ENABLED=false`
-- `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE=true`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
+- `EMAIL_PROVIDER=smtp`, `SMTP_HOST` (localhost/Mailpit rejected), `SMTP_PORT` (port `1025` rejected; e.g. `465`), `SMTP_SECURE=true` (mandatory in production), `SMTP_USER` & `SMTP_PASS` (mandatory in production), `SMTP_FROM`
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` — Required for payment recovery lookups
 - `LOW_CREDITS_THRESHOLD=10`
 - `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE=0.05`
+
+*(Note: `WEB_BASE_URL` is configured on `apps/api`, which builds verification/reset/notification links before enqueueing worker email jobs; `apps/worker` does not read `WEB_BASE_URL`.)*
 
 ---
 

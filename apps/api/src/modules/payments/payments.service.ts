@@ -25,6 +25,20 @@ import type {
 import { AppError } from "../../utils/errors.js";
 import type { PaymentFulfillmentService } from "./payment-fulfillment.service.js";
 
+const WEBHOOK_PROCESSING_LEASE_MS = 60_000;
+
+function isPermanentWebhookError(err: unknown): boolean {
+  if (!(err instanceof AppError)) {
+    return false;
+  }
+  return (
+    err.statusCode >= 400 &&
+    err.statusCode < 500 &&
+    err.statusCode !== 408 &&
+    err.statusCode !== 429
+  );
+}
+
 interface RazorpayWebhookBody {
   event?: string;
   payload?: {
@@ -227,7 +241,13 @@ export class PaymentsService {
     rawBody: Buffer,
     signature: string | undefined,
     headerEventId: string | undefined
-  ): Promise<{ received: true; duplicate?: boolean; status: string }> {
+  ): Promise<{
+    received: true;
+    duplicate?: boolean;
+    retried?: boolean;
+    inProgress?: boolean;
+    status: string;
+  }> {
     if (!this.razorpay.isWebhookConfigured()) {
       throw new AppError(503, "WEBHOOK_NOT_CONFIGURED", "Webhook secret is not configured.");
     }
@@ -250,7 +270,12 @@ export class PaymentsService {
     const relatedPaymentId = payEntity?.id ?? refundEntity?.payment_id ?? null;
     const razorpayEventId = deriveWebhookDedupeId(rawBody, headerEventId);
 
+    const now = new Date();
+    const ownerId = `wh_${randomUUID()}`;
+    const leaseExpiresAt = new Date(now.getTime() + WEBHOOK_PROCESSING_LEASE_MS);
     let webhookDoc;
+    let isRetry = false;
+
     try {
       webhookDoc = await WebhookEventModel.create({
         provider: "razorpay",
@@ -259,13 +284,86 @@ export class PaymentsService {
         relatedOrderId,
         relatedPaymentId,
         processingStatus: "RECEIVED",
-        receivedAt: new Date()
+        attemptCount: 1,
+        processingOwner: ownerId,
+        leaseExpiresAt,
+        lastAttemptAt: now,
+        failureType: null,
+        receivedAt: now
       });
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) {
-        return { received: true, duplicate: true, status: "IGNORED" };
+      if ((err as { code?: number }).code !== 11000) {
+        throw err;
       }
-      throw err;
+
+      const reclaimed = await WebhookEventModel.findOneAndUpdate(
+        {
+          provider: "razorpay",
+          razorpayEventId,
+          $or: [
+            { processingStatus: "FAILED", failureType: { $ne: "permanent" } },
+            {
+              processingStatus: "RECEIVED",
+              $or: [{ leaseExpiresAt: null }, { leaseExpiresAt: { $lte: now } }]
+            }
+          ]
+        },
+        {
+          $set: {
+            processingStatus: "RECEIVED",
+            processingOwner: ownerId,
+            leaseExpiresAt,
+            lastAttemptAt: now,
+            failureReason: null,
+            failureType: null
+          },
+          $inc: { attemptCount: 1 }
+        },
+        { new: true }
+      );
+
+      if (!reclaimed) {
+        const existing = await WebhookEventModel.findOne({
+          provider: "razorpay",
+          razorpayEventId
+        })
+          .select("processingStatus failureType")
+          .lean();
+
+        if (!existing) {
+          throw new AppError(
+            503,
+            "WEBHOOK_STATE_CONFLICT",
+            "Webhook event state changed concurrently; please retry."
+          );
+        }
+
+        if (existing.processingStatus === "RECEIVED") {
+          return {
+            received: true,
+            duplicate: true,
+            inProgress: true,
+            status: "RECEIVED"
+          };
+        }
+
+        if (existing.processingStatus === "FAILED" && existing.failureType === "permanent") {
+          return {
+            received: true,
+            duplicate: true,
+            status: "FAILED"
+          };
+        }
+
+        return {
+          received: true,
+          duplicate: true,
+          status: existing.processingStatus === "PROCESSED" ? "IGNORED" : existing.processingStatus
+        };
+      }
+
+      webhookDoc = reclaimed;
+      isRetry = true;
     }
 
     try {
@@ -319,21 +417,50 @@ export class PaymentsService {
       }
 
       await WebhookEventModel.updateOne(
-        { _id: webhookDoc._id },
-        { $set: { processingStatus: finalStatus, processedAt: new Date() } }
-      );
-
-      return { received: true, status: finalStatus };
-    } catch (err) {
-      await WebhookEventModel.updateOne(
-        { _id: webhookDoc._id },
+        { _id: webhookDoc._id, processingOwner: ownerId },
         {
           $set: {
-            processingStatus: "FAILED",
-            failureReason: err instanceof Error ? err.message.slice(0, 500) : "Webhook processing error"
+            processingStatus: finalStatus,
+            failureType: null,
+            failureReason: null,
+            processingOwner: null,
+            leaseExpiresAt: null,
+            processedAt: new Date()
           }
         }
       );
+
+      return {
+        received: true,
+        ...(isRetry ? { retried: true } : {}),
+        status: finalStatus
+      };
+    } catch (err) {
+      const permanent = isPermanentWebhookError(err);
+      const failureReason =
+        err instanceof Error ? err.message.slice(0, 500) : "Webhook processing error";
+
+      await WebhookEventModel.updateOne(
+        { _id: webhookDoc._id, processingOwner: ownerId },
+        {
+          $set: {
+            processingStatus: "FAILED",
+            failureType: permanent ? "permanent" : "transient",
+            failureReason,
+            processingOwner: null,
+            leaseExpiresAt: null,
+            ...(permanent ? { processedAt: new Date() } : {})
+          }
+        }
+      );
+
+      if (permanent) {
+        return {
+          received: true,
+          status: "FAILED"
+        };
+      }
+
       throw err;
     }
   }

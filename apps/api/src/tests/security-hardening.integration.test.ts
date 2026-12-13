@@ -84,7 +84,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         WEB_BASE_URL: "https://xzy.ai",
         ALLOWED_ORIGINS: "https://xzy.ai,https://app.xzy.ai",
         TRUST_PROXY: "1",
-        MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_ai?retryWrites=true",
+        MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod?retryWrites=true",
         REDIS_URL: "rediss://redis.internal:6380",
         COOKIE_SECURE: "true",
         COOKIE_SAME_SITE: "lax",
@@ -106,8 +106,35 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         /https:\/\//
       );
       expect(() =>
-        loadApiEnv({ ...validProdEnv, MONGODB_URI: "mongodb://127.0.0.1:27018/xzy" })
+        loadApiEnv({ ...validProdEnv, MONGODB_URI: "mongodb://127.0.0.1:27018/xzy_prod" })
       ).toThrow(/MONGODB_URI must not point to localhost/);
+      expect(() =>
+        loadApiEnv({ ...validProdEnv, MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/" })
+      ).toThrow(/explicit production database name/i);
+      expect(() =>
+        loadApiEnv({
+          ...validProdEnv,
+          MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_ai"
+        })
+      ).toThrow(/not permitted when NODE_ENV is "production"/i);
+      expect(() =>
+        loadApiEnv({
+          ...validProdEnv,
+          MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod?tls=false"
+        })
+      ).toThrow(/must not disable TLS/i);
+      expect(() =>
+        loadApiEnv({
+          NODE_ENV: "test",
+          MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod"
+        })
+      ).toThrow(/Atlas and production\/staging databases are blocked/i);
+      expect(() =>
+        loadApiEnv({
+          NODE_ENV: "development",
+          MONGODB_URI: "mongodb+srv://prod.cluster.mongodb.net/xzy_prod"
+        })
+      ).toThrow(/cannot point to MongoDB Atlas/i);
       expect(() =>
         loadApiEnv({ ...validProdEnv, REDIS_URL: "redis://localhost:6380" })
       ).toThrow(/REDIS_URL must not point to localhost/);
@@ -338,7 +365,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         COOKIE_SECURE: "true",
         WEB_BASE_URL: "https://xzy.ai",
         ALLOWED_ORIGINS: "https://xzy.ai",
-        MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_ai",
+        MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
         REDIS_URL: "rediss://redis.example.net:6379"
       });
       expect(prodEnv.GLOBAL_RATE_LIMIT_MAX).toBe(120);
@@ -353,7 +380,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
           COOKIE_SECURE: "true",
           WEB_BASE_URL: "https://xzy.ai",
           ALLOWED_ORIGINS: "https://xzy.ai",
-          MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_ai",
+          MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
           REDIS_URL: "rediss://redis.example.net:6379"
         })
       ).toThrow(/E2E_TEST_MODE is only permitted when NODE_ENV is "test"/i);
@@ -373,7 +400,7 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
           COOKIE_SECURE: "true",
           WEB_BASE_URL: "https://xzy.ai",
           ALLOWED_ORIGINS: "https://xzy.ai",
-          MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_ai",
+          MONGODB_URI: "mongodb+srv://cluster.example.net/xzy_prod",
           REDIS_URL: "rediss://redis.example.net:6379"
         })
       ).toThrow(/RATE_LIMIT_KEY_PREFIX must not use an "e2e" or "test" namespace in production/i);

@@ -11,7 +11,14 @@ build/
 # Environment files
 .env
 .env.local
+.env.development
+.env.staging
+.env.production
+.env.test
 .env.*.local
+!.env.example
+!.env.staging.example
+!.env.production.example
 
 # Logs & OS
 logs/

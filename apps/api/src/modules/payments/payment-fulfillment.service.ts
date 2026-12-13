@@ -180,23 +180,6 @@ export class PaymentFulfillmentService {
       },
       { new: true }
     );
-    if (updated && this.notificationsService) {
-      try {
-        await this.notificationsService.emitNotification({
-          userId: updated.userId.toString(),
-          type: "payment_failed",
-          title: "Payment failed",
-          message: `Your payment for ${updated.planSnapshot.name} failed (${updated.failureCode ?? "PAYMENT_FAILED"}).`,
-          actionUrl: "/billing",
-          dedupeKey: `pay-fail:${updated._id.toString()}`,
-          emailSubject: "xzy.ai payment failed",
-          emailSummary: `Your payment attempt for ${updated.planSnapshot.name} could not be completed.`,
-          preferenceCategory: "billing"
-        });
-      } catch (err) {
-        console.error("[payments] failed notification hook error:", err);
-      }
-    }
     return updated ? toPaymentDto(updated) : null;
   }
 

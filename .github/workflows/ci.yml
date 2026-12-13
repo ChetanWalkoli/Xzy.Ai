@@ -39,26 +39,59 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Start MongoDB replica set (rs0) for tests
+      - name: Start MongoDB replica set (rs0) and Redis for tests
         run: |
-          docker compose up -d mongo
+          docker compose up -d mongo redis
           docker compose up mongo-init
           for i in $(seq 1 30); do
             if docker exec xzy-mongo mongosh --port 27018 --quiet --eval "if (!db.hello().isWritablePrimary) quit(1)"; then
               echo "MongoDB rs0 primary ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Timed out waiting for MongoDB rs0 primary."
+              exit 1
+            fi
+            sleep 1
+          done
+          for i in $(seq 1 30); do
+            if [ "$(docker exec xzy-redis redis-cli ping)" = "PONG" ]; then
+              echo "Redis ready."
               exit 0
             fi
             sleep 1
           done
-          echo "Timed out waiting for MongoDB rs0 primary."
+          echo "Timed out waiting for Redis."
           exit 1
 
       - name: Run unit and integration tests
+        env:
+          REDIS_URL: redis://127.0.0.1:6380
         run: pnpm test
 
       - name: Stop test containers
         if: always()
         run: docker compose down -v
+
+  security-audit:
+    name: Production Dependency Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Audit production dependencies (high & critical)
+        run: pnpm audit --prod --audit-level=high
 
   docker-verify:
     name: Build & Verify Production Docker Images

@@ -26,7 +26,11 @@ async function start(): Promise<void> {
   });
   const redis = createRedisConnection(env.REDIS_URL);
 
-  await connectDatabase(env.MONGODB_URI);
+  const isProdLike = env.NODE_ENV === "production" || env.NODE_ENV === "staging";
+  await connectDatabase(env.MONGODB_URI, {
+    maxPoolSize: isProdLike ? 20 : 10,
+    minPoolSize: isProdLike ? 2 : 0
+  });
   const redisOk = await pingRedis(redis);
   if (!redisOk) {
     throw new Error("Redis connection check failed during API startup");

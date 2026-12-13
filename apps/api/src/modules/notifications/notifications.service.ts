@@ -213,7 +213,7 @@ export class NotificationsService {
           }
         }
       ],
-      { new: true }
+      { returnDocument: "after", updatePipeline: true }
     );
     if (!doc) {
       throw new AppError(404, "NOTIFICATION_NOT_FOUND", "Notification not found.");
@@ -260,7 +260,7 @@ export class NotificationsService {
     const updated = await UserModel.findByIdAndUpdate(
       userId,
       { $set: updates },
-      { new: true }
+      { returnDocument: "after" }
     ).select("notificationPreferences");
 
     if (!updated) {

@@ -54,7 +54,11 @@ async function startWorker(): Promise<void> {
   });
   const redis = createRedisConnection(env.REDIS_URL);
 
-  await connectDatabase(env.MONGODB_URI);
+  const isProdLike = env.NODE_ENV === "production" || env.NODE_ENV === "staging";
+  await connectDatabase(env.MONGODB_URI, {
+    maxPoolSize: isProdLike ? 15 : 10,
+    minPoolSize: isProdLike ? 2 : 0
+  });
   const redisReady = await pingRedis(redis);
   if (!redisReady) {
     throw new Error("Redis connection check failed during worker startup");

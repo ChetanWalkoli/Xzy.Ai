@@ -1,6 +1,8 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
 import type { WebhookEventDto, WebhookProcessingStatus } from "@xzy/shared-types";
 
+export type WebhookFailureType = "transient" | "permanent";
+
 export interface WebhookEventDocument extends Document {
   provider: "razorpay";
   razorpayEventId: string;
@@ -8,6 +10,11 @@ export interface WebhookEventDocument extends Document {
   relatedOrderId: string | null;
   relatedPaymentId: string | null;
   processingStatus: WebhookProcessingStatus;
+  attemptCount: number;
+  processingOwner: string | null;
+  leaseExpiresAt: Date | null;
+  lastAttemptAt: Date | null;
+  failureType: WebhookFailureType | null;
   failureReason: string | null;
   receivedAt: Date;
   processedAt: Date | null;
@@ -28,6 +35,11 @@ const webhookEventSchema = new Schema<WebhookEventDocument>(
       required: true,
       default: "RECEIVED"
     },
+    attemptCount: { type: Number, required: true, default: 1, min: 1 },
+    processingOwner: { type: String, default: null, maxlength: 128 },
+    leaseExpiresAt: { type: Date, default: null },
+    lastAttemptAt: { type: Date, default: null },
+    failureType: { type: String, enum: ["transient", "permanent"], default: null },
     failureReason: { type: String, default: null, maxlength: 500 },
     receivedAt: { type: Date, required: true, default: () => new Date() },
     processedAt: { type: Date, default: null }
@@ -40,6 +52,7 @@ const webhookEventSchema = new Schema<WebhookEventDocument>(
 
 webhookEventSchema.index({ provider: 1, razorpayEventId: 1 }, { unique: true });
 webhookEventSchema.index({ processingStatus: 1, receivedAt: -1 });
+webhookEventSchema.index({ processingStatus: 1, leaseExpiresAt: 1 });
 webhookEventSchema.index({ relatedOrderId: 1 });
 webhookEventSchema.index({ relatedPaymentId: 1 });
 

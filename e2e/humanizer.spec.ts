@@ -3,7 +3,12 @@ import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { Queue, Worker } from "bullmq";
 import { AIProviderError, type AIProvider } from "@xzy/ai";
-import { CreditsService, connectDatabase, disconnectDatabase } from "@xzy/database";
+import {
+  CreditsService,
+  assertSafeMongoUriForEnvironment,
+  connectDatabase,
+  disconnectDatabase
+} from "@xzy/database";
 import {
   createEmailQueue,
   createRedisConnection,
@@ -23,8 +28,10 @@ let redis: ReturnType<typeof createRedisConnection> | null = null;
 
 test.describe("Phase 4 End-to-End Humanizer Flow", () => {
   test.beforeAll(async () => {
-    const mongoUri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0";
-    const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6380";
+    const mongoUri =
+      process.env.E2E_MONGODB_URI ?? "mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0";
+    const redisUrl = process.env.E2E_REDIS_URL ?? "redis://127.0.0.1:6380";
+    assertSafeMongoUriForEnvironment(mongoUri, "test");
 
     await connectDatabase(mongoUri);
     redis = createRedisConnection(redisUrl);

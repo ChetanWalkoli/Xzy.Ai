@@ -45,7 +45,7 @@ export const registerSchema = z
     password: passwordSchema,
     confirmPassword: z.string().min(1, "Please confirm your password"),
     acceptTerms: z.literal(true, {
-      errorMap: () => ({ message: "You must accept the Terms and Privacy Policy" })
+      error: "You must accept the Terms and Privacy Policy"
     })
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -209,7 +209,11 @@ export const submitHumanizationSchema = z.object({
       (val) => val.length <= MAX_HUMANIZATION_INPUT_CHARS,
       `Text exceeds maximum allowed length of ${MAX_HUMANIZATION_INPUT_CHARS} characters`
     ),
-  settings: humanizationSettingsSchema.default({}),
+  settings: humanizationSettingsSchema.default({
+    tone: "natural",
+    style: "balanced",
+    strength: "medium"
+  }),
   idempotencyKey: z.string().trim().min(8).max(128).optional()
 });
 
@@ -273,7 +277,11 @@ export const createDocumentSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),
   originalText: z.string().trim().min(1, "Original text is required").max(50_000),
   humanizedText: z.string().trim().min(1, "Humanized text is required").max(100_000),
-  settings: humanizationSettingsSchema.default({}),
+  settings: humanizationSettingsSchema.default({
+    tone: "natural",
+    style: "balanced",
+    strength: "medium"
+  }),
   sourceJobId: z.string().trim().min(4).max(128).optional()
 });
 
@@ -443,7 +451,7 @@ export type AdminCreateSupportMessageInput = z.infer<typeof adminCreateSupportMe
 export const createDeletionRequestSchema = z.object({
   password: z.string().min(1, "Current password is required").max(128),
   confirmText: z.literal("DELETE", {
-    errorMap: () => ({ message: 'Confirmation text must be exactly "DELETE"' })
+    error: 'Confirmation text must be exactly "DELETE"'
   }),
   reason: z.string().trim().max(500).optional()
 });

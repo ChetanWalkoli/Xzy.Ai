@@ -1,11 +1,31 @@
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { assertSafeMongoUriForEnvironment } from "@xzy/database";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(__dirname, "../../../../.env") });
-dotenv.config();
+const repoRoot = resolve(__dirname, "../../../..");
+
+function loadEnvFilesForNodeEnv(nodeEnv: string): void {
+  const candidates =
+    nodeEnv === "production"
+      ? [resolve(repoRoot, ".env.production")]
+      : nodeEnv === "staging"
+        ? [resolve(repoRoot, ".env.staging")]
+        : nodeEnv === "test"
+          ? [resolve(repoRoot, ".env.test")]
+          : [resolve(repoRoot, ".env")];
+
+  for (const filePath of candidates) {
+    if (existsSync(filePath)) {
+      dotenv.config({ path: filePath, override: false });
+    }
+  }
+}
+
+loadEnvFilesForNodeEnv(process.env.NODE_ENV ?? "development");
 
 const workerEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
@@ -45,10 +65,68 @@ const workerEnvSchema = z.object({
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
+function isLocalHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "0.0.0.0" ||
+    normalized === "mailpit" ||
+    normalized.endsWith(".localhost")
+  );
+}
+
+function containsLocalConnectionTarget(uri: string): boolean {
+  const normalized = uri.trim().toLowerCase();
+  if (
+    normalized.includes("127.0.0.1") ||
+    normalized.includes("localhost") ||
+    normalized.includes("[::1]") ||
+    normalized.includes("0.0.0.0")
+  ) {
+    return true;
+  }
+  try {
+    const parsedUrl = new URL(uri);
+    return isLocalHostname(parsedUrl.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function loadWorkerEnv(raw: NodeJS.ProcessEnv = process.env): WorkerEnv {
   const parsed = workerEnvSchema.parse(raw);
-  if (parsed.NODE_ENV === "production" && !parsed.GEMINI_API_KEY.trim()) {
-    throw new Error("GEMINI_API_KEY is required in production");
+
+  assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
+
+  if (parsed.NODE_ENV === "production") {
+    if (!parsed.GEMINI_API_KEY.trim()) {
+      throw new Error("GEMINI_API_KEY is required in production.");
+    }
+
+    if (containsLocalConnectionTarget(parsed.REDIS_URL)) {
+      throw new Error("REDIS_URL must not point to localhost/loopback in production.");
+    }
+
+    if (isLocalHostname(parsed.SMTP_HOST)) {
+      throw new Error(
+        "SMTP_HOST must not point to localhost/loopback or local Mailpit in production."
+      );
+    }
+
+    if (parsed.SMTP_PORT === 1025) {
+      throw new Error("SMTP_PORT must not use the local Mailpit port (1025) in production.");
+    }
+
+    if (!parsed.SMTP_SECURE) {
+      throw new Error('SMTP_SECURE must be "true" in production.');
+    }
+
+    if (!parsed.SMTP_USER.trim() || !parsed.SMTP_PASS.trim()) {
+      throw new Error("SMTP_USER and SMTP_PASS are required in production.");
+    }
   }
+
   return parsed;
 }

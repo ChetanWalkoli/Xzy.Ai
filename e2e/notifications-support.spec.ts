@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 import * as OTPAuth from "otpauth";
-import { UserModel, connectDatabase, disconnectDatabase } from "@xzy/database";
+import {
+  UserModel,
+  assertSafeMongoUriForEnvironment,
+  connectDatabase,
+  disconnectDatabase
+} from "@xzy/database";
 
 const DEV_MONGO_URI =
-  process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0";
+  process.env.E2E_MONGODB_URI ?? "mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0";
+assertSafeMongoUriForEnvironment(DEV_MONGO_URI, "test");
 
 test.describe("Phase 8 Notifications & Customer Support E2E", () => {
   test("delivers welcome notification, updates preferences, and completes user-admin ticket workflow without exposing internal notes", async ({

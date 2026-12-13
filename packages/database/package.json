@@ -20,7 +20,7 @@
   "dependencies": {
     "@xzy/shared-types": "workspace:*",
     "@xzy/validation": "workspace:*",
-    "mongoose": "^8.12.1"
+    "mongoose": "^9.13.4"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

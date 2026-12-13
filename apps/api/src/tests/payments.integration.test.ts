@@ -8,6 +8,8 @@ import {
   CreditLedgerModel,
   CreditReservationModel,
   CreditWalletModel,
+  NotificationDedupeModel,
+  NotificationModel,
   PaymentModel,
   PlanModel,
   SessionModel,
@@ -70,6 +72,7 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
   let orderCounter = 0;
   let mockPaymentsById: Map<string, RazorpayPaymentResponse>;
   let mockRazorpay: RazorpayGateway;
+  let capturedEmails: Array<{ type: string; to: string; subject?: string }>;
 
   beforeAll(async () => {
     await connectDatabase(TEST_MONGO_URI);
@@ -87,6 +90,8 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
       CreditReservationModel.deleteMany({}),
       PaymentModel.deleteMany({}),
       WebhookEventModel.deleteMany({}),
+      NotificationModel.deleteMany({}),
+      NotificationDedupeModel.deleteMany({}),
       AuditLogModel.deleteMany({})
     ]);
     await disconnectDatabase();
@@ -105,12 +110,15 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
       CreditReservationModel.deleteMany({}),
       PaymentModel.deleteMany({}),
       WebhookEventModel.deleteMany({}),
+      NotificationModel.deleteMany({}),
+      NotificationDedupeModel.deleteMany({}),
       AuditLogModel.deleteMany({})
     ]);
     await seedDefaultPlans();
 
     orderCounter = 0;
     mockPaymentsById = new Map();
+    capturedEmails = [];
 
     mockRazorpay = {
       isConfigured: () => true,
@@ -157,7 +165,13 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
       argon2: { memoryCost: 16384, timeCost: 2, parallelism: 1 },
       mfaEncryptionKey: TEST_MFA_KEY,
       rateLimitStore: createMemoryRateLimitStore(),
-      enqueueEmail: async () => {},
+      enqueueEmail: async (payload) => {
+        capturedEmails.push({
+          type: payload.type,
+          to: payload.to,
+          subject: "subject" in payload ? payload.subject : undefined
+        });
+      },
       razorpay: mockRazorpay,
       healthDeps: {
         checkDb: async () => true,
@@ -964,5 +978,556 @@ describe("Phase 5 Razorpay Payments & Fulfillment (Real MongoDB rs0)", () => {
         razorpay_signature: signCheckout(expiredOrder.razorpayOrderId, "pay_for_expired")
       });
     expect(expiredVerifyRes.status).toBe(409);
+  });
+
+  describe("Stage G (CODE-01 & CODE-02): Authorized notification & failed webhook retry handling", () => {
+    it("CODE-01: payment.authorized never emits payment_failed notifications or emails and fulfills cleanly on subsequent capture", async () => {
+      const { cookies, userId } = await registerAndLoginUser("auth.notif@example.com");
+      const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+      capturedEmails = [];
+
+      // 1) Order authorized via webhook
+      const order1Res = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      expect(order1Res.status).toBe(201);
+      const ord1 = order1Res.body.data.razorpayOrderId;
+
+      const authPayload = JSON.stringify({
+        event: "payment.authorized",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_auth_notif_1",
+              order_id: ord1,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "authorized",
+              captured: false
+            }
+          }
+        }
+      });
+      const authWhRes = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", signWebhook(authPayload))
+        .set("x-razorpay-event-id", "evt_auth_notif_1")
+        .send(authPayload);
+      expect(authWhRes.status).toBe(200);
+
+      // Must transition to AUTHORIZED, grant zero paid credits/plans, and send ZERO failure notifications/emails
+      const authPayment = await PaymentModel.findOne({ razorpayOrderId: ord1 }).lean();
+      expect(authPayment?.status).toBe("AUTHORIZED");
+      expect(authPayment?.fulfillmentStatus).toBe("NOT_STARTED");
+      const walletAfterAuth = await CreditWalletModel.findOne({ userId }).lean();
+      expect(walletAfterAuth?.availableCredits).toBe(100);
+      const activePlansAfterAuth = await UserPlanModel.find({ userId, status: "active" }).lean();
+      expect(activePlansAfterAuth).toHaveLength(1);
+      expect(activePlansAfterAuth[0]!.planSlug).toBe("free");
+
+      const failedNotifsAfterAuth = await NotificationModel.find({
+        userId,
+        type: "payment_failed"
+      }).lean();
+      expect(failedNotifsAfterAuth).toHaveLength(0);
+      const failedEmailsAfterAuth = capturedEmails.filter((e) =>
+        (e.subject ?? "").toLowerCase().includes("failed")
+      );
+      expect(failedEmailsAfterAuth).toHaveLength(0);
+
+      // 2) Subsequent payment.captured fulfills cleanly once and sends payment_success
+      const capPayload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_auth_notif_1",
+              order_id: ord1,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const capWhRes = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", signWebhook(capPayload))
+        .set("x-razorpay-event-id", "evt_cap_after_auth_1")
+        .send(capPayload);
+      expect(capWhRes.status).toBe(200);
+
+      const capturedPayment = await PaymentModel.findOne({ razorpayOrderId: ord1 }).lean();
+      expect(capturedPayment?.status).toBe("CAPTURED");
+      expect(capturedPayment?.fulfillmentStatus).toBe("FULFILLED");
+      const walletAfterCap = await CreditWalletModel.findOne({ userId }).lean();
+      expect(walletAfterCap?.availableCredits).toBe(100 + proPlan!.credits);
+      const successNotifs = await NotificationModel.find({ userId, type: "payment_success" }).lean();
+      expect(successNotifs).toHaveLength(1);
+      expect(await NotificationModel.countDocuments({ userId, type: "payment_failed" })).toBe(0);
+
+      // 3) Actual payment.failed still emits payment_failed notification and email
+      const order2Res = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const ord2 = order2Res.body.data.razorpayOrderId;
+      const failPayload = JSON.stringify({
+        event: "payment.failed",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_actual_fail_1",
+              order_id: ord2,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "failed",
+              error_code: "CARD_DECLINED",
+              error_description: "Insufficient funds"
+            }
+          }
+        }
+      });
+      const failWhRes = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", signWebhook(failPayload))
+        .set("x-razorpay-event-id", "evt_actual_fail_1")
+        .send(failPayload);
+      expect(failWhRes.status).toBe(200);
+
+      const actualFailedNotifs = await NotificationModel.find({
+        userId,
+        type: "payment_failed"
+      }).lean();
+      expect(actualFailedNotifs).toHaveLength(1);
+      const actualFailedEmails = capturedEmails.filter((e) =>
+        (e.subject ?? "").toLowerCase().includes("failed")
+      );
+      expect(actualFailedEmails).toHaveLength(1);
+    });
+
+    it("CODE-02: retries transient FAILED webhooks safely with the same event ID without duplicating grants or plans", async () => {
+      const { cookies, userId } = await registerAndLoginUser("wh.retry@example.com");
+      const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+      const orderRes = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const { razorpayOrderId, payment } = orderRes.body.data;
+
+      const payload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_retry_transient_1",
+              order_id: razorpayOrderId,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const sig = signWebhook(payload);
+
+      // 1) First delivery fails transiently inside the fulfillment transaction
+      vi.spyOn(CreditLedgerModel, "create").mockRejectedValueOnce(
+        new Error("Transient MongoDB write conflict")
+      );
+      const res1 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", sig)
+        .set("x-razorpay-event-id", "evt_retry_transient_1")
+        .send(payload);
+      expect(res1.status).toBe(500);
+
+      const failedEvent = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_retry_transient_1"
+      }).lean();
+      expect(failedEvent).toBeTruthy();
+      expect(failedEvent?.processingStatus).toBe("FAILED");
+      expect(failedEvent?.failureType).toBe("transient");
+      expect(failedEvent?.attemptCount).toBe(1);
+      expect(failedEvent?.failureReason).toContain("Transient MongoDB write conflict");
+      expect((await PaymentModel.findById(payment.id).lean())?.status).toBe("PENDING");
+
+      // 2) Razorpay retries using the exact same x-razorpay-event-id -> succeeds!
+      const res2 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", sig)
+        .set("x-razorpay-event-id", "evt_retry_transient_1")
+        .send(payload);
+      expect(res2.status).toBe(200);
+      expect(res2.body.data.status).toBe("PROCESSED");
+      expect(res2.body.data.retried).toBe(true);
+      expect(Boolean(res2.body.data.duplicate)).toBe(false);
+
+      // Same single record preserved and updated cleanly
+      const allEvents = await WebhookEventModel.find({
+        provider: "razorpay",
+        razorpayEventId: "evt_retry_transient_1"
+      }).lean();
+      expect(allEvents).toHaveLength(1);
+      expect(allEvents[0]!.processingStatus).toBe("PROCESSED");
+      expect(allEvents[0]!.attemptCount).toBe(2);
+      expect(allEvents[0]!.failureType).toBeNull();
+      expect(allEvents[0]!.failureReason).toBeNull();
+      expect(allEvents[0]!.processedAt).toBeTruthy();
+
+      // 3) Third duplicate delivery remains strictly idempotent
+      const res3 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", sig)
+        .set("x-razorpay-event-id", "evt_retry_transient_1")
+        .send(payload);
+      expect(res3.status).toBe(200);
+      expect(res3.body.data.duplicate).toBe(true);
+
+      const finalEvent = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_retry_transient_1"
+      }).lean();
+      expect(finalEvent?.attemptCount).toBe(2);
+
+      // Verify exactly one paid plan activation, one paid grant, and exact wallet balance
+      const wallet = await CreditWalletModel.findOne({ userId }).lean();
+      expect(wallet?.availableCredits).toBe(100 + proPlan!.credits);
+      const paidGrants = await CreditGrantModel.find({
+        userId,
+        idempotencyKey: `paid-plan-grant:${payment.id}`
+      }).lean();
+      expect(paidGrants).toHaveLength(1);
+      const activePlans = await UserPlanModel.find({ userId, status: "active" }).lean();
+      expect(activePlans).toHaveLength(1);
+      expect(activePlans[0]!.planSlug).toBe("pro");
+    });
+
+    it("CODE-02: prevents concurrent duplicate webhook processing and recovers expired leases safely", async () => {
+      const { cookies, userId } = await registerAndLoginUser("wh.concurrent@example.com");
+      const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+      const orderRes = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const { razorpayOrderId, payment } = orderRes.body.data;
+
+      const payload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_concurrent_1",
+              order_id: razorpayOrderId,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const sig = signWebhook(payload);
+
+      // Slow down ledger creation briefly so two concurrent deliveries overlap in-flight
+      const originalCreate = CreditLedgerModel.create.bind(CreditLedgerModel);
+      const createSpy = vi
+        .spyOn(CreditLedgerModel, "create")
+        .mockImplementation((async (...args: Parameters<typeof CreditLedgerModel.create>) => {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          return originalCreate(...args);
+        }) as typeof CreditLedgerModel.create);
+
+      const [r1, r2] = await Promise.all([
+        request(app)
+          .post(API_ROUTES.webhooks.razorpay)
+          .set("Content-Type", "application/json")
+          .set("x-razorpay-signature", sig)
+          .set("x-razorpay-event-id", "evt_concurrent_1")
+          .send(payload),
+        request(app)
+          .post(API_ROUTES.webhooks.razorpay)
+          .set("Content-Type", "application/json")
+          .set("x-razorpay-signature", sig)
+          .set("x-razorpay-event-id", "evt_concurrent_1")
+          .send(payload)
+      ]);
+      createSpy.mockRestore();
+
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      const duplicates = [r1.body.data, r2.body.data].filter((d) => d.duplicate === true);
+      const processed = [r1.body.data, r2.body.data].filter((d) => !d.duplicate && d.status === "PROCESSED");
+      expect(processed).toHaveLength(1);
+      expect(duplicates).toHaveLength(1);
+
+      const eventDoc = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_concurrent_1"
+      }).lean();
+      expect(eventDoc?.processingStatus).toBe("PROCESSED");
+      expect(eventDoc?.attemptCount).toBe(1);
+
+      const wallet = await CreditWalletModel.findOne({ userId }).lean();
+      expect(wallet?.availableCredits).toBe(100 + proPlan!.credits);
+      expect(
+        await CreditGrantModel.countDocuments({
+          userId,
+          idempotencyKey: `paid-plan-grant:${payment.id}`
+        })
+      ).toBe(1);
+
+      // Stale lease recovery: simulate crashed handler that left an expired RECEIVED lease
+      const order2Res = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const ord2 = order2Res.body.data.razorpayOrderId;
+      await WebhookEventModel.create({
+        provider: "razorpay",
+        razorpayEventId: "evt_stale_lease_1",
+        eventType: "payment.captured",
+        relatedOrderId: ord2,
+        relatedPaymentId: "pay_stale_lease_1",
+        processingStatus: "RECEIVED",
+        attemptCount: 1,
+        processingOwner: "wh_crashed_owner",
+        leaseExpiresAt: new Date(Date.now() - 5_000),
+        lastAttemptAt: new Date(Date.now() - 65_000),
+        receivedAt: new Date(Date.now() - 65_000)
+      });
+
+      const stalePayload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_stale_lease_1",
+              order_id: ord2,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const staleRes = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", signWebhook(stalePayload))
+        .set("x-razorpay-event-id", "evt_stale_lease_1")
+        .send(stalePayload);
+      expect(staleRes.status).toBe(200);
+      expect(staleRes.body.data.status).toBe("PROCESSED");
+      expect(staleRes.body.data.retried).toBe(true);
+
+      const recoveredEvent = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_stale_lease_1"
+      }).lean();
+      expect(recoveredEvent?.processingStatus).toBe("PROCESSED");
+      expect(recoveredEvent?.attemptCount).toBe(2);
+    });
+
+    it("CODE-02: marks permanently invalid webhook failures non-retryable and returns 200 to stop infinite retries", async () => {
+      const { cookies, userId } = await registerAndLoginUser("wh.permanent@example.com");
+      const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+      const orderRes = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const { razorpayOrderId } = orderRes.body.data;
+
+      // Permanent error: captured amount does not match order amount (409 PAYMENT_AMOUNT_MISMATCH)
+      const mismatchPayload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_perm_mismatch_1",
+              order_id: razorpayOrderId,
+              amount: 100,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const sig = signWebhook(mismatchPayload);
+
+      const res1 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", sig)
+        .set("x-razorpay-event-id", "evt_perm_mismatch_1")
+        .send(mismatchPayload);
+      expect(res1.status).toBe(200);
+      expect(res1.body.data.status).toBe("FAILED");
+
+      const permEvent = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_perm_mismatch_1"
+      }).lean();
+      expect(permEvent?.processingStatus).toBe("FAILED");
+      expect(permEvent?.failureType).toBe("permanent");
+      expect(permEvent?.attemptCount).toBe(1);
+      expect(permEvent?.failureReason).toContain("does not match");
+
+      // Retrying the same permanently failed event must NOT reprocess or increment attemptCount
+      const res2 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", sig)
+        .set("x-razorpay-event-id", "evt_perm_mismatch_1")
+        .send(mismatchPayload);
+      expect(res2.status).toBe(200);
+      expect(res2.body.data.duplicate).toBe(true);
+      expect(res2.body.data.status).toBe("FAILED");
+
+      const permEventAfter = await WebhookEventModel.findOne({
+        provider: "razorpay",
+        razorpayEventId: "evt_perm_mismatch_1"
+      }).lean();
+      expect(permEventAfter?.attemptCount).toBe(1);
+      expect((await CreditWalletModel.findOne({ userId }).lean())?.availableCredits).toBe(100);
+    });
+
+    it("CODE-02: safely retries a transiently failed refund webhook without duplicating refund IDs", async () => {
+      const { cookies } = await registerAndLoginUser("wh.refund.retry@example.com");
+      const proPlan = await PlanModel.findOne({ slug: "pro" }).lean();
+
+      const orderRes = await request(app)
+        .post(API_ROUTES.payments.orders)
+        .set("Origin", "http://localhost:5173")
+        .set("Cookie", cookieHeader(cookies))
+        .set("x-csrf-token", cookies.xzy_csrf!)
+        .send({ planId: String(proPlan!._id) });
+      const { razorpayOrderId, payment } = orderRes.body.data;
+
+      // Capture payment first
+      const capPayload = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_rfnd_retry_1",
+              order_id: razorpayOrderId,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              captured: true
+            }
+          }
+        }
+      });
+      const capRes = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", signWebhook(capPayload))
+        .set("x-razorpay-event-id", "evt_cap_for_rfnd_retry")
+        .send(capPayload);
+      expect(capRes.status).toBe(200);
+
+      // Refund webhook fails transiently inside transaction on first delivery
+      const partialRefund = Math.floor(proPlan!.priceInPaise / 2);
+      const refundPayload = JSON.stringify({
+        event: "refund.processed",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_rfnd_retry_1",
+              order_id: razorpayOrderId,
+              amount: proPlan!.priceInPaise,
+              currency: proPlan!.currency,
+              status: "captured",
+              amount_refunded: partialRefund
+            }
+          },
+          refund: {
+            entity: {
+              id: "rfnd_retry_1",
+              payment_id: "pay_rfnd_retry_1",
+              amount: partialRefund
+            }
+          }
+        }
+      });
+      const refundSig = signWebhook(refundPayload);
+
+      vi.spyOn(AuditLogModel, "create").mockRejectedValueOnce(
+        new Error("Transient audit log write error")
+      );
+      const rfndRes1 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", refundSig)
+        .set("x-razorpay-event-id", "evt_rfnd_retry_1")
+        .send(refundPayload);
+      expect(rfndRes1.status).toBe(500);
+
+      // Payment rolled back cleanly
+      const paymentAfterFail = await PaymentModel.findById(payment.id).lean();
+      expect(paymentAfterFail?.status).toBe("CAPTURED");
+      expect(paymentAfterFail?.refundedAmountInPaise).toBe(0);
+
+      // Retry succeeds with same event ID
+      const rfndRes2 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", refundSig)
+        .set("x-razorpay-event-id", "evt_rfnd_retry_1")
+        .send(refundPayload);
+      expect(rfndRes2.status).toBe(200);
+      expect(rfndRes2.body.data.status).toBe("PROCESSED");
+      expect(rfndRes2.body.data.retried).toBe(true);
+
+      // Duplicate delivery is ignored
+      const rfndRes3 = await request(app)
+        .post(API_ROUTES.webhooks.razorpay)
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", refundSig)
+        .set("x-razorpay-event-id", "evt_rfnd_retry_1")
+        .send(refundPayload);
+      expect(rfndRes3.status).toBe(200);
+      expect(rfndRes3.body.data.duplicate).toBe(true);
+
+      const finalPayment = await PaymentModel.findById(payment.id).lean();
+      expect(finalPayment?.status).toBe("PARTIALLY_REFUNDED");
+      expect(finalPayment?.refundedAmountInPaise).toBe(partialRefund);
+      expect(finalPayment?.refundIds).toEqual(["rfnd_retry_1"]);
+      expect(
+        await AuditLogModel.countDocuments({
+          action: "payment.refunded",
+          targetId: payment.id
+        })
+      ).toBe(1);
+    });
   });
 });
