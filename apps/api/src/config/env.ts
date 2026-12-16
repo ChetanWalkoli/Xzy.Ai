@@ -98,6 +98,7 @@ const apiEnvSchema = z.object({
   TRUST_PROXY: z.string().default("false"),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0"),
   REDIS_URL: z.string().min(1).default("redis://127.0.0.1:6380"),
+  REDIS_DEPLOYMENT_MODE: z.enum(["managed_tls", "private_docker"]).default("managed_tls"),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
   COOKIE_DOMAIN: z.string().optional().default(""),
   COOKIE_SECURE: z
@@ -163,7 +164,11 @@ export function loadApiEnv(raw: NodeJS.ProcessEnv = process.env): ApiEnv {
   }
 
   assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
-  assertSafeRedisUrlForEnvironment(parsed.REDIS_URL, parsed.NODE_ENV);
+  assertSafeRedisUrlForEnvironment(
+    parsed.REDIS_URL,
+    parsed.NODE_ENV,
+    parsed.REDIS_DEPLOYMENT_MODE
+  );
 
   if (parsed.NODE_ENV === "production") {
     if (/^(?:e2e|test)/i.test(parsed.RATE_LIMIT_KEY_PREFIX.trim())) {

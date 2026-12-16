@@ -32,6 +32,7 @@ const workerEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27018/xzy_ai?replicaSet=rs0"),
   REDIS_URL: z.string().min(1).default("redis://127.0.0.1:6380"),
+  REDIS_DEPLOYMENT_MODE: z.enum(["managed_tls", "private_docker"]).default("managed_tls"),
   EMAIL_PROVIDER: z.enum(["smtp"]).default("smtp"),
   SMTP_HOST: z.string().min(1).default("127.0.0.1"),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
@@ -82,7 +83,11 @@ export function loadWorkerEnv(raw: NodeJS.ProcessEnv = process.env): WorkerEnv {
   const parsed = workerEnvSchema.parse(raw);
 
   assertSafeMongoUriForEnvironment(parsed.MONGODB_URI, parsed.NODE_ENV);
-  assertSafeRedisUrlForEnvironment(parsed.REDIS_URL, parsed.NODE_ENV);
+  assertSafeRedisUrlForEnvironment(
+    parsed.REDIS_URL,
+    parsed.NODE_ENV,
+    parsed.REDIS_DEPLOYMENT_MODE
+  );
 
   if (parsed.NODE_ENV === "production") {
     if (!parsed.GEMINI_API_KEY.trim()) {

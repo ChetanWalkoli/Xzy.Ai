@@ -37,5 +37,18 @@ describe("Stage E.3: Worker Sentry configuration & PII scrubbing", () => {
     expect(bc.message).not.toContain("SECRET_BC");
     expect(bc.data?.password).toBe("[REDACTED]");
     expect(bc.data?.queue).toBe("email-jobs");
+
+    const providerScrubbed = scrubWorkerSentryEvent({
+      message:
+        "Worker error mongodb+srv://u:secretpw@c.mongodb.net/xzy_prod rediss://:rpw@r:6379 AIzaSyWorkerSecret12345 re_WorkerResend12345",
+      extra: { smtpPass: "smtp_pw_123", queue: "humanizer-jobs" }
+    } as unknown as ErrorEvent);
+    const providerJson = JSON.stringify(providerScrubbed);
+    expect(providerJson).not.toContain("secretpw");
+    expect(providerJson).not.toContain("rpw");
+    expect(providerJson).not.toContain("AIzaSyWorkerSecret12345");
+    expect(providerJson).not.toContain("re_WorkerResend12345");
+    expect(providerScrubbed.extra?.smtpPass).toBe("[REDACTED]");
+    expect(providerScrubbed.extra?.queue).toBe("humanizer-jobs");
   });
 });

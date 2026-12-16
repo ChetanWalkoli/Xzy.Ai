@@ -1,4 +1,4 @@
-import type { Job } from "bullmq";
+import { UnrecoverableError, type Job } from "bullmq";
 import {
   buildNotificationEmail,
   buildPasswordResetEmail,
@@ -53,6 +53,13 @@ const NOTIFICATION_EMAIL_META: Record<
     ctaLabel: "Visit xzy.ai"
   }
 };
+
+const PERMANENT_SMTP_BOUNCE_CODES = new Set([550, 551, 552, 553, 554]);
+
+function isPermanentSmtpBounce(err: unknown): boolean {
+  const responseCode = (err as { responseCode?: unknown } | null)?.responseCode;
+  return typeof responseCode === "number" && PERMANENT_SMTP_BOUNCE_CODES.has(responseCode);
+}
 
 async function scrubJobDataSafely(job: Job<EmailJobPayload>): Promise<void> {
   if (typeof job.updateData === "function") {
@@ -119,16 +126,20 @@ export function createEmailJobProcessor(emailService: EmailService) {
 
       return result;
     } catch (err) {
+      const permanentBounce = isPermanentSmtpBounce(err);
       const maxAttempts = job.opts?.attempts ?? 1;
-      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+      const isFinalAttempt = permanentBounce || job.attemptsMade + 1 >= maxAttempts;
 
-      // SEC-01: Preserve actionUrl only while retries remain; scrub on final failure.
+      // SEC-01: Preserve actionUrl only while retries remain; scrub immediately on final failure or permanent hard bounce.
       if (isFinalAttempt) {
         await scrubJobDataSafely(job);
       }
 
       const rawMessage = err instanceof Error ? err.message : "Email delivery failed";
       const safeMessage = sanitizeSensitiveText(rawMessage);
+      if (permanentBounce) {
+        throw new UnrecoverableError(safeMessage);
+      }
       const sanitizedError = new Error(safeMessage);
       sanitizedError.name = err instanceof Error ? err.name : "Error";
       throw sanitizedError;

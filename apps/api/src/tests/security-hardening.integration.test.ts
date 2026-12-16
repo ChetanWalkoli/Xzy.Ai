@@ -151,6 +151,21 @@ describe("Phase 9 Stage C: Security Hardening (SEC-02, SEC-03, SEC-04, SEC-10)",
         })
       ).toThrow(/local isolated Redis instance/i);
 
+      const privateDockerLoaded = loadApiEnv({
+        ...validProdEnv,
+        REDIS_DEPLOYMENT_MODE: "private_docker",
+        REDIS_URL: "redis://:strong_private_secret@redis:6379"
+      });
+      expect(privateDockerLoaded.REDIS_DEPLOYMENT_MODE).toBe("private_docker");
+
+      expect(() =>
+        loadApiEnv({
+          ...validProdEnv,
+          REDIS_DEPLOYMENT_MODE: "private_docker",
+          REDIS_URL: "redis://default:pw@public-redis.example.com:6379"
+        })
+      ).toThrow(/private Docker service name or RFC1918 IP/i);
+
       // Ensure secret values are never printed in validation errors
       try {
         loadApiEnv({ ...validProdEnv, MFA_ENCRYPTION_KEY: TEST_MFA_KEY });

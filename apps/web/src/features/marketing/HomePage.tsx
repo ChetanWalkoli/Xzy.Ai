@@ -347,6 +347,9 @@ export function HomePage() {
           </div>
           <div className={styles.footerLinks}>
             <Link to="/pricing">Pricing</Link>
+            <Link to="/privacy-policy">Privacy Policy</Link>
+            <Link to="/terms">Terms</Link>
+            <Link to="/refund-policy">Refunds</Link>
             <Link to="/login">Sign in</Link>
             <Link to="/register">Create account</Link>
           </div>

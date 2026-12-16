@@ -313,8 +313,15 @@ export function PrivacyPage() {
               <div>
                 <div className={styles.rowTitle}>Privacy Policy &amp; Support</div>
                 <div className={styles.subtitle}>
-                  The published Privacy Policy will be available on the xzy.ai website prior to
-                  commercial launch. For privacy-related questions, please contact our team via{" "}
+                  Review our{" "}
+                  <Link to="/privacy-policy" className={styles.sectionLink}>
+                    Privacy Policy
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/terms" className={styles.sectionLink}>
+                    Terms of Service
+                  </Link>
+                  . For privacy or DPDP grievance questions, contact our team via{" "}
                   <Link to="/support" className={styles.sectionLink}>
                     Help &amp; Support
                   </Link>

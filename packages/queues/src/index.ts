@@ -47,6 +47,8 @@ export interface HumanizationJobPayload {
   userId: string;
 }
 
+export type RedisDeploymentMode = "managed_tls" | "private_docker";
+
 export interface RedisUrlSummary {
   protocol: string;
   hostname: string;
@@ -56,6 +58,30 @@ export interface RedisUrlSummary {
 }
 
 const LOCAL_REDIS_HOST_REGEX = /^(?:localhost|127\.0\.0\.1|::1|0\.0\.0\.0|.+\.localhost)$/i;
+const SINGLE_LABEL_DOCKER_HOST_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+
+function isRfc1918PrivateIpv4(hostname: string): boolean {
+  const parts = hostname.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+    return false;
+  }
+  const [a, b] = octets as [number, number, number, number];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function isPrivateDockerRedisHost(hostname: string): boolean {
+  if (LOCAL_REDIS_HOST_REGEX.test(hostname)) {
+    return false;
+  }
+  return (
+    (!hostname.includes(".") && SINGLE_LABEL_DOCKER_HOST_REGEX.test(hostname)) ||
+    isRfc1918PrivateIpv4(hostname)
+  );
+}
 
 export function redactRedisUrl(text: string): string {
   return text.replace(/rediss?:\/\/[^\s"'`]+/gi, "rediss://<REDACTED>");
@@ -90,7 +116,8 @@ export function parseRedisUrlSummary(redisUrl: string): RedisUrlSummary {
 
 export function assertSafeRedisUrlForEnvironment(
   redisUrl: string,
-  nodeEnv: "development" | "test" | "staging" | "production"
+  nodeEnv: "development" | "test" | "staging" | "production",
+  deploymentMode: RedisDeploymentMode = "managed_tls"
 ): RedisUrlSummary {
   const summary = parseRedisUrlSummary(redisUrl);
 
@@ -98,7 +125,13 @@ export function assertSafeRedisUrlForEnvironment(
     if (summary.isLocalhost) {
       throw new Error(`REDIS_URL must not point to localhost/loopback in ${nodeEnv}.`);
     }
-    if (!summary.isTls) {
+    if (deploymentMode === "private_docker") {
+      if (!isPrivateDockerRedisHost(summary.hostname)) {
+        throw new Error(
+          `REDIS_URL host must be a private Docker service name or RFC1918 IP when REDIS_DEPLOYMENT_MODE="private_docker" in ${nodeEnv}.`
+        );
+      }
+    } else if (!summary.isTls) {
       throw new Error(`REDIS_URL must use TLS ("rediss://") in ${nodeEnv}.`);
     }
     if (!summary.hasAuth) {

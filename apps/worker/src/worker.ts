@@ -65,6 +65,11 @@ async function startWorker(): Promise<void> {
     throw new Error("Redis connection check failed during worker startup");
   }
   const evictionPolicy = await checkRedisEvictionPolicy(redis);
+  if (isProdLike && env.REDIS_DEPLOYMENT_MODE === "private_docker" && evictionPolicy !== "noeviction") {
+    throw new Error(
+      `Redis maxmemory-policy must be "noeviction" in ${env.NODE_ENV} private_docker mode (received "${evictionPolicy ?? "unknown"}").`
+    );
+  }
   if (evictionPolicy && evictionPolicy !== "noeviction") {
     console.warn(
       `[worker] WARNING: Redis maxmemory-policy is "${evictionPolicy}" (expected "noeviction" for BullMQ reliability).`

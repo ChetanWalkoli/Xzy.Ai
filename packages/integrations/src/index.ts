@@ -35,6 +35,11 @@ export class SmtpEmailService implements EmailService {
       host: config.host,
       port: config.port,
       secure: config.secure,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
       auth: config.user && config.pass ? { user: config.user, pass: config.pass } : undefined
     });
   }

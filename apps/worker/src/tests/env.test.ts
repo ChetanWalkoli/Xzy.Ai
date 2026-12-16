@@ -167,4 +167,21 @@ describe("CODE-03: Worker production environment validation", () => {
       expect(msg).not.toContain("top_secret_pw");
     }
   });
+
+  it("permits private_docker Redis only for single-label Docker service or RFC1918 IP with auth", () => {
+    const loaded = loadWorkerEnv({
+      ...VALID_PROD_WORKER_ENV,
+      REDIS_DEPLOYMENT_MODE: "private_docker",
+      REDIS_URL: "redis://:strong_private_secret@redis:6379"
+    });
+    expect(loaded.REDIS_DEPLOYMENT_MODE).toBe("private_docker");
+
+    expect(() =>
+      loadWorkerEnv({
+        ...VALID_PROD_WORKER_ENV,
+        REDIS_DEPLOYMENT_MODE: "private_docker",
+        REDIS_URL: "redis://default:pw@sail-train.db.redis.io:15572"
+      })
+    ).toThrow(/private Docker service name or RFC1918 IP/i);
+  });
 });

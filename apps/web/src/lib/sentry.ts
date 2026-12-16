@@ -2,10 +2,13 @@ import * as Sentry from "@sentry/react";
 import type { Breadcrumb, ErrorEvent } from "@sentry/react";
 
 const SENSITIVE_KEY_PATTERN =
-  /password|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|csrf/i;
+  /password|passwd|pass|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|csrf|apikey|api_key|dsn/i;
+const HEALTH_PATH_PATTERN = /(?:^|\/)(?:api\/v1\/health|healthz)(?:$|\?)/i;
 
 export function scrubWebSensitiveString(input: string): string {
   return input
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:rzp_(?:live|test)_[A-Za-z0-9]+|AIza[0-9A-Za-z_-]{10,}|re_[0-9A-Za-z_-]{10,})\b/g, "[REDACTED_KEY]")
     .replace(/(^|[?&;\s])((?:token|secret|code|key|password)=)[^&\s"'<>]+/gi, "$1$2[REDACTED]")
     .replace(/https?:\/\/[^\s"'<>]+(?:verify-email|reset-password)[^\s"'<>]*/gi, "[REDACTED_URL]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]");
@@ -57,7 +60,11 @@ export function scrubWebSentryEvent<T extends ErrorEvent>(event: T): T {
   return cloned;
 }
 
-export function scrubWebSentryBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
+export function scrubWebSentryBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  const url = typeof breadcrumb.data?.url === "string" ? breadcrumb.data.url : undefined;
+  if ((url && HEALTH_PATH_PATTERN.test(url)) || (breadcrumb.message && HEALTH_PATH_PATTERN.test(breadcrumb.message))) {
+    return null;
+  }
   const next = { ...breadcrumb };
   if (next.message) next.message = scrubWebSensitiveString(next.message);
   if (next.data) next.data = scrubValue(next.data) as Record<string, unknown>;
@@ -83,6 +90,9 @@ export function initWebSentry(config?: {
     dsn,
     environment: config?.environment ?? import.meta.env.MODE,
     ...(release ? { release } : {}),
+    initialScope: {
+      tags: { service: "xzy-web" }
+    },
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -92,7 +102,8 @@ export function initWebSentry(config?: {
       genAI: { inputs: false, outputs: false },
       stackFrameVariables: false
     },
-    tracesSampleRate,
+    tracesSampler: (ctx) =>
+      ctx.name && HEALTH_PATH_PATTERN.test(ctx.name) ? 0 : tracesSampleRate,
     beforeSend: (event) => scrubWebSentryEvent(event),
     beforeBreadcrumb: (breadcrumb) => scrubWebSentryBreadcrumb(breadcrumb)
   });

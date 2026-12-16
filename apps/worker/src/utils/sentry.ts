@@ -2,12 +2,16 @@ import * as Sentry from "@sentry/node";
 import type { Breadcrumb, ErrorEvent } from "@sentry/node";
 
 const SENSITIVE_KEY_PATTERN =
-  /password|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|csrf/i;
+  /password|passwd|pass|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|csrf|apikey|api_key|smtp|dsn/i;
 
 let sentryEnabled = false;
 
 export function scrubSensitiveString(input: string): string {
   return input
+    .replace(/mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi, "mongodb://<REDACTED>")
+    .replace(/rediss?:\/\/[^\s"'<>]+/gi, "rediss://<REDACTED>")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:rzp_(?:live|test)_[A-Za-z0-9]+|AIza[0-9A-Za-z_-]{10,}|re_[0-9A-Za-z_-]{10,})\b/g, "[REDACTED_KEY]")
     .replace(/(^|[?&;\s])((?:token|secret|code|key|password)=)[^&\s"'<>]+/gi, "$1$2[REDACTED]")
     .replace(/https?:\/\/[^\s"'<>]+(?:verify-email|reset-password)[^\s"'<>]*/gi, "[REDACTED_URL]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]");
@@ -70,6 +74,9 @@ export function initWorkerSentry(config: {
     dsn,
     environment: config.environment,
     ...(config.release?.trim() ? { release: config.release.trim() } : {}),
+    initialScope: {
+      tags: { service: "xzy-worker" }
+    },
     dataCollection: {
       userInfo: false,
       cookies: false,

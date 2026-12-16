@@ -40,8 +40,16 @@ describe("Stage E.3: Web Sentry configuration & PII scrubbing", () => {
       message: "Navigated to https://xzy.ai/reset-password?token=NAV_TOK",
       data: { email: "test@example.com", ok: true }
     });
-    expect(bc.message).not.toContain("NAV_TOK");
-    expect(bc.data?.email).toBe("[REDACTED]");
-    expect(bc.data?.ok).toBe(true);
+    expect(bc).not.toBeNull();
+    expect(bc?.message).not.toContain("NAV_TOK");
+    expect(bc?.data?.email).toBe("[REDACTED]");
+    expect(bc?.data?.ok).toBe(true);
+
+    expect(
+      scrubWebSentryBreadcrumb({
+        category: "fetch",
+        data: { url: "https://api.xzy.ai/api/v1/health" }
+      })
+    ).toBeNull();
   });
 });

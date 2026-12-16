@@ -1,0 +1,115 @@
+services:
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: xzy-redis-prod
+    restart: unless-stopped
+    env_file:
+      - path: ${XZY_PROD_ENV_FILE:-/etc/xzy/prod.env}
+        required: false
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server
+        --requirepass "$$REDIS_PASSWORD"
+        --maxmemory 512mb
+        --maxmemory-policy noeviction
+        --appendonly yes
+        --appendfsync everysec
+        --save 900 1
+        --save 300 10
+        --protected-mode yes
+        --rename-command FLUSHALL ""
+        --rename-command FLUSHDB ""
+        --rename-command DEBUG ""
+    volumes:
+      - xzy_redis_prod_data:/data
+    networks:
+      - xzy_internal
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.api
+    image: xzy-api:${XZY_IMAGE_TAG:-latest}
+    container_name: xzy-api-prod
+    restart: unless-stopped
+    env_file:
+      - path: ${XZY_PROD_ENV_FILE:-/etc/xzy/prod.env}
+        required: false
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: "--max-old-space-size=1024"
+    networks:
+      - xzy_edge
+      - xzy_internal
+    mem_limit: 2048m
+    stop_grace_period: 20s
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    image: xzy-worker:${XZY_IMAGE_TAG:-latest}
+    container_name: xzy-worker-prod
+    restart: unless-stopped
+    env_file:
+      - path: ${XZY_PROD_ENV_FILE:-/etc/xzy/prod.env}
+        required: false
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: "--max-old-space-size=1024"
+    networks:
+      - xzy_egress
+      - xzy_internal
+    mem_limit: 2048m
+    stop_grace_period: 35s
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.9.1-alpine
+    container_name: xzy-caddy-prod
+    restart: unless-stopped
+    env_file:
+      - path: ${XZY_PROD_ENV_FILE:-/etc/xzy/prod.env}
+        required: false
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${XZY_ORIGIN_CERTS_DIR:-/etc/xzy/certs}:/etc/caddy/certs:ro
+      - xzy_caddy_data:/data
+      - xzy_caddy_config:/config
+    networks:
+      - xzy_edge
+    mem_limit: 256m
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  xzy_edge:
+    driver: bridge
+  xzy_internal:
+    driver: bridge
+    internal: true
+  xzy_egress:
+    driver: bridge
+
+volumes:
+  xzy_redis_prod_data:
+  xzy_caddy_data:
+  xzy_caddy_config:

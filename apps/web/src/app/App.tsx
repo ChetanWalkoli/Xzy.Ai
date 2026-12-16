@@ -28,6 +28,7 @@ import { SupportTicketsPage } from "../features/support/SupportTicketsPage";
 import { SupportTicketDetailPage } from "../features/support/SupportTicketDetailPage";
 import { PrivacyPage } from "../features/privacy/PrivacyPage";
 import { HomePage } from "../features/marketing/HomePage";
+import { LegalPage } from "../features/marketing/LegalPage";
 
 const queryClient = new QueryClient();
 
@@ -38,6 +39,9 @@ export function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/privacy-policy" element={<LegalPage kind="privacy" />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/refund-policy" element={<LegalPage kind="refund" />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />

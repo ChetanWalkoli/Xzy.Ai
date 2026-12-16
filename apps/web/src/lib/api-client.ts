@@ -1,7 +1,31 @@
 import type { ApiErrorResponse, ApiSuccessResponse } from "@xzy/shared-types";
 
-const API_ORIGIN =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/api\/v1\/?$/, "") ?? "http://localhost:4000";
+function resolveApiOrigin(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (configured) {
+    const origin = configured.replace(/\/api\/v1\/?$/, "");
+    if (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])/i.test(origin)
+    ) {
+      throw new Error(
+        "Misconfigured production build: VITE_API_BASE_URL must not point to localhost over HTTPS."
+      );
+    }
+    return origin;
+  }
+
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    throw new Error(
+      "Misconfigured production build: VITE_API_BASE_URL is not set for HTTPS deployment."
+    );
+  }
+
+  return "http://localhost:4000";
+}
+
+const API_ORIGIN = resolveApiOrigin();
 
 export class ApiClientError extends Error {
   readonly status: number;

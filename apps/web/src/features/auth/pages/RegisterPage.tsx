@@ -231,7 +231,17 @@ export function RegisterPage() {
                 aria-invalid={Boolean(fieldErrors.acceptTerms)}
                 aria-describedby={fieldErrors.acceptTerms ? "reg-terms-error" : undefined}
               />
-              <span>I accept the Terms of Service and Privacy Policy.</span>
+              <span>
+                I accept the{" "}
+                <Link to="/terms" onClick={(e) => e.stopPropagation()}>
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link to="/privacy-policy" onClick={(e) => e.stopPropagation()}>
+                  Privacy Policy
+                </Link>
+                .
+              </span>
             </label>
             {fieldErrors.acceptTerms && (
               <p id="reg-terms-error" className={styles.errorText} role="alert">

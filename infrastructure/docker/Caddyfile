@@ -1,0 +1,48 @@
+{
+	# Avoid ACME HTTP-01 challenges when using Cloudflare Origin Certificates (Option A).
+	# Remove "auto_https off" if switching to Option B (DNS-Only + Caddy Let's Encrypt).
+	auto_https off
+}
+
+# Option A (Recommended): Cloudflare Proxied (Orange Cloud) + SSL/TLS Full (Strict)
+# Place your 15-year Cloudflare Origin Certificate and Private Key at:
+#   /etc/xzy/certs/origin.pem
+#   /etc/xzy/certs/origin.key
+# Set API_DOMAIN in /etc/xzy/prod.env (e.g. api.xzy.ai)
+{$API_DOMAIN:api.example.com}:443 {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Enable HSTS only after confirming HTTPS works end-to-end (start with max-age=300 first):
+		# Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	request_body {
+		max_size 2MB
+	}
+
+	# Reverse proxy passes raw bytes untouched (required for Razorpay HMAC webhook verification)
+	reverse_proxy api:4000 {
+		transport http {
+			read_timeout 60s
+			write_timeout 60s
+		}
+	}
+}
+
+:80 {
+	redir https://{host}{uri} 308
+}
+
+# ---
+# Option B (Simpler Fallback): Cloudflare DNS-Only (Grey Cloud) + Caddy Let's Encrypt
+# 1. Remove the global { auto_https off } block above.
+# 2. Replace the :443 block above with:
+# {$API_DOMAIN:api.example.com} {
+#     reverse_proxy api:4000
+# }
+# 3. Set TRUST_PROXY=1 in /etc/xzy/prod.env.

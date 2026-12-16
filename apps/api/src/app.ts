@@ -117,7 +117,8 @@ export function createApp(options: CreateAppOptions): Express {
   app.use(
     cors({
       origin: options.allowedOrigins,
-      credentials: true
+      credentials: true,
+      exposedHeaders: ["Content-Disposition"]
     })
   );
 

@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import type { Breadcrumb, ErrorEvent } from "@sentry/node";
 
 const SENSITIVE_KEY_PATTERN =
-  /password|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|razorpay_signature|csrf/i;
+  /password|passwd|pass|secret|token|cookie|signature|authorization|inputtext|humanizedtext|originaltext|actionurl|email|razorpay_signature|csrf|apikey|api_key|smtp|dsn/i;
 const SENSITIVE_HEADER_KEYS = new Set([
   "authorization",
   "cookie",
@@ -11,11 +11,27 @@ const SENSITIVE_HEADER_KEYS = new Set([
   "x-razorpay-signature",
   "x-api-key"
 ]);
+const HEALTH_PATH_PATTERN = /(?:^|\/)(?:api\/v1\/health|healthz)(?:$|\?)/i;
 
 let sentryEnabled = false;
 
+export function isHealthCheckNoise(target?: string): boolean {
+  return Boolean(target && HEALTH_PATH_PATTERN.test(target));
+}
+
+export function shouldSampleApiTransaction(name: string | undefined, baseRate: number): number {
+  if (isHealthCheckNoise(name)) {
+    return 0;
+  }
+  return baseRate;
+}
+
 export function scrubSensitiveString(input: string): string {
   return input
+    .replace(/mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi, "mongodb://<REDACTED>")
+    .replace(/rediss?:\/\/[^\s"'<>]+/gi, "rediss://<REDACTED>")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:rzp_(?:live|test)_[A-Za-z0-9]+|AIza[0-9A-Za-z_-]{10,}|re_[0-9A-Za-z_-]{10,})\b/g, "[REDACTED_KEY]")
     .replace(/(^|[?&;\s])((?:token|secret|code|key|password)=)[^&\s"'<>]+/gi, "$1$2[REDACTED]")
     .replace(/https?:\/\/[^\s"'<>]+(?:verify-email|reset-password)[^\s"'<>]*/gi, "[REDACTED_URL]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]");
@@ -95,7 +111,11 @@ export function scrubSentryEvent<T extends ErrorEvent>(event: T): T {
   return cloned;
 }
 
-export function scrubSentryBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
+export function scrubSentryBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  const url = typeof breadcrumb.data?.url === "string" ? breadcrumb.data.url : undefined;
+  if (isHealthCheckNoise(url) || isHealthCheckNoise(breadcrumb.message)) {
+    return null;
+  }
   const next = { ...breadcrumb };
   if (next.message) next.message = scrubSensitiveString(next.message);
   if (next.data) next.data = scrubValue(next.data) as Record<string, unknown>;
@@ -118,6 +138,9 @@ export function initApiSentry(config: {
     dsn,
     environment: config.environment,
     ...(config.release?.trim() ? { release: config.release.trim() } : {}),
+    initialScope: {
+      tags: { service: "xzy-api" }
+    },
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -129,7 +152,11 @@ export function initApiSentry(config: {
       queues: false,
       stackFrameVariables: false
     },
-    tracesSampleRate: config.tracesSampleRate,
+    tracesSampler: (ctx) =>
+      shouldSampleApiTransaction(
+        ctx.name ?? (typeof ctx.attributes?.["http.target"] === "string" ? ctx.attributes["http.target"] : undefined),
+        config.tracesSampleRate
+      ),
     beforeSend: (event) => scrubSentryEvent(event),
     beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb)
   });

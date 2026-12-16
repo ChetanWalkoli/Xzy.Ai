@@ -104,4 +104,49 @@ describe("Production Phase 2: Redis TLS, auth, and BullMQ connection hardening",
     );
     tlsClient.disconnect();
   });
+
+  it("supports explicit private_docker mode only for private service names/RFC1918 IPs with auth", () => {
+    const dockerService = assertSafeRedisUrlForEnvironment(
+      "redis://:strong_docker_secret@redis:6379",
+      "production",
+      "private_docker"
+    );
+    expect(dockerService.hostname).toBe("redis");
+    expect(dockerService.hasAuth).toBe(true);
+
+    const rfc1918 = assertSafeRedisUrlForEnvironment(
+      "redis://default:strong_docker_secret@172.18.0.4:6379",
+      "staging",
+      "private_docker"
+    );
+    expect(rfc1918.hostname).toBe("172.18.0.4");
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment(
+        "redis://default:pw@my-db.upstash.io:6379",
+        "production",
+        "private_docker"
+      )
+    ).toThrow(/private Docker service name or RFC1918 IP/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment(
+        "redis://default:pw@8.8.8.8:6379",
+        "production",
+        "private_docker"
+      )
+    ).toThrow(/private Docker service name or RFC1918 IP/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment(
+        "redis://:pw@127.0.0.1:6379",
+        "production",
+        "private_docker"
+      )
+    ).toThrow(/must not point to localhost/i);
+
+    expect(() =>
+      assertSafeRedisUrlForEnvironment("redis://redis:6379", "production", "private_docker")
+    ).toThrow(/authentication credentials/i);
+  });
 });

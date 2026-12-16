@@ -3,7 +3,8 @@ import type { ErrorEvent } from "@sentry/node";
 import {
   initApiSentry,
   scrubSentryBreadcrumb,
-  scrubSentryEvent
+  scrubSentryEvent,
+  shouldSampleApiTransaction
 } from "../utils/sentry.js";
 
 describe("Stage E.3: API Sentry configuration & PII scrubbing", () => {
@@ -83,9 +84,44 @@ describe("Stage E.3: API Sentry configuration & PII scrubbing", () => {
         status: 500
       }
     });
-    expect(bc.message).toContain("[REDACTED_URL]");
-    expect(bc.data?.password).toBe("[REDACTED]");
-    expect(bc.data?.originalText).toBe("[REDACTED]");
-    expect(bc.data?.status).toBe(500);
+    expect(bc).not.toBeNull();
+    expect(bc?.message).toContain("[REDACTED_URL]");
+    expect(bc?.data?.password).toBe("[REDACTED]");
+    expect(bc?.data?.originalText).toBe("[REDACTED]");
+    expect(bc?.data?.status).toBe(500);
+  });
+
+  it("filters health-check noise and scrubs DB/Redis URIs and provider API keys", () => {
+    expect(shouldSampleApiTransaction("GET /api/v1/health", 0.05)).toBe(0);
+    expect(shouldSampleApiTransaction("GET /healthz", 0.05)).toBe(0);
+    expect(shouldSampleApiTransaction("POST /api/v1/payments/orders", 0.05)).toBe(0.05);
+
+    expect(
+      scrubSentryBreadcrumb({
+        category: "http",
+        data: { url: "https://api.xzy.ai/api/v1/health" }
+      })
+    ).toBeNull();
+
+    const scrubbed = scrubSentryEvent({
+      message:
+        "Failed connecting mongodb+srv://u:dbpass@cluster.mongodb.net/xzy_prod and rediss://default:redispw@redis.host:6379 with Bearer JWT_XYZ rzp_live_AbCdEf123 AIzaSyFakeKeyValue12345 re_FakeResendKey12345",
+      extra: {
+        apiKey: "raw-api-key",
+        smtpPass: "raw-smtp-pass",
+        safeTag: "ok"
+      }
+    } as unknown as ErrorEvent);
+
+    const serialized = JSON.stringify(scrubbed);
+    expect(serialized).not.toContain("dbpass");
+    expect(serialized).not.toContain("redispw");
+    expect(serialized).not.toContain("JWT_XYZ");
+    expect(serialized).not.toContain("rzp_live_AbCdEf123");
+    expect(serialized).not.toContain("AIzaSyFakeKeyValue12345");
+    expect(serialized).not.toContain("re_FakeResendKey12345");
+    expect(scrubbed.extra?.apiKey).toBe("[REDACTED]");
+    expect(scrubbed.extra?.smtpPass).toBe("[REDACTED]");
+    expect(scrubbed.extra?.safeTag).toBe("ok");
   });
 });
